@@ -11,6 +11,14 @@ import { handlingAt, maxCornerSpeed, PHYS } from './car.js';
 
 const DS = 8; // centerline sample spacing in px
 const AI_FLAT = PHYS.TOP * 2; // faster than any car goes (power × tow × chase): no limit
+
+// The computer drivers' racing line speeds (aiSpeeds): corners at `margin`
+// of the car's steering limit (before a driver's own pace, ai.js), braking
+// at `brake` of full braking. Build 48 (brake was 0.72): later braking (see
+// AI_DRIVE in ai.js); the margin stays, as the AI's corners are already
+// near the limit where it matters (a bigger margin made no lap quicker and
+// put more cars in the wall).
+export const AI_LINE = { margin: 0.9, brake: 0.85 };
 const CHUNK = 96; // samples per drawing chunk (only visible chunks are drawn)
 const KERB_CURV = 1 / 560; // corners tighter than this get kerbs...
 const KERB_TURN = 0.25; // ...if they turn at least this much in all, either way (rad): not a kink on a straight
@@ -763,14 +771,15 @@ export class Track {
     const { idx: H, m, k, d } = this.band;
     const TOP = PHYS.TOP;
     const vAI = new Float64Array(m);
-    const margin = grip === 1 ? 0.9 : (v) => 0.9 * handlingAt(grip, v);
+    const M = AI_LINE.margin;
+    const margin = grip === 1 ? M : (v) => M * handlingAt(grip, v);
     for (let q = 0; q < m; q++) {
       const i = H[q];
       const roomy = clamp((Math.min(this.fenceL[i], this.fenceR[i]) - this.half) / 72, 0, 1);
       const vc = maxCornerSpeed(Math.abs(k[q]), margin, AI_FLAT);
       vAI[q] = vc >= AI_FLAT - 1 ? AI_FLAT : Math.min(TOP, vc) * (0.88 + 0.12 * roomy);
     }
-    brakeBackLoop(vAI, d, PHYS.BRAKE * 0.72);
+    brakeBackLoop(vAI, d, PHYS.BRAKE * AI_LINE.brake);
     const v = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) v[i] = this.fromBand(vAI, i);
     this.aiSpeedCache.set(key, v);
@@ -870,7 +879,8 @@ export class Track {
         last.vOut = Math.min(last.vOut, vOut);
         continue;
       }
-      calls.push({ start: H[z.qs], at, dir, kind, vIn, vOut, brake: big, chicane });
+      // (`first`: the first slow point, where a chicane's speed is needed by.)
+      calls.push({ start: H[z.qs], at, first: at, dir, kind, vIn, vOut, brake: big, chicane });
     }
     this.calls = calls;
   }

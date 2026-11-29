@@ -79,6 +79,35 @@ export function followRows(count, me, size, extra = []) {
   return out;
 }
 
+// The cars in the race's timing list (build 48), as indices into the race
+// order: the leader, the car ahead of you, you, the car behind and your
+// teammate, then the cars nearest you (ahead first) until there are `size`
+// different cars. Where two of those are the same car, the next car along
+// fills in: when the car ahead is the leader or your teammate, the one ahead
+// of that; when the car behind is your teammate, the one behind that; and
+// when there's nobody that way, from the other side. -1 marks a gap between
+// rows that aren't next to each other in the order.
+export function timingRows(count, me, mate, size) {
+  const set = new Set([0, me]);
+  if (mate >= 0 && mate < count) set.add(mate);
+  let up = me - 1;
+  while (up >= 0 && set.has(up)) up--;
+  if (up >= 0) set.add(up);
+  let down = me + 1;
+  while (down < count && set.has(down)) down++;
+  if (down < count && set.size < size) set.add(down);
+  for (let k = 1; set.size < Math.min(size, count) && k < count; k++) {
+    for (const i of [me - k, me + k]) if (i >= 0 && i < count && set.size < size) set.add(i);
+  }
+  const sorted = [...set].sort((a, b) => a - b);
+  const out = [];
+  sorted.forEach((i, k) => {
+    if (k > 0 && i > sorted[k - 1] + 1) out.push(-1);
+    out.push(i);
+  });
+  return out;
+}
+
 // A level's numbers (build 47): `d` 'easy' | 'normal' | 'hard' picks that
 // row of `table`; a number slides between them (0 Easy, 1 Normal, 2 Hard,
 // up to 2.6 a little past Hard, carrying on from Normal to Hard). Numbers

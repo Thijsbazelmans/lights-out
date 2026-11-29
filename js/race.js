@@ -2,7 +2,7 @@
 // weekend's first session, see quali.js), a solo time trial against your own
 // ghost, or the "attract" race that plays behind the menus.
 
-import { Car, PHYS, TIER_COLORS, WEAR } from './car.js';
+import { Car, PHYS, TIER_COLORS, WEAR, wearPerLap } from './car.js';
 import { AIDriver } from './ai.js';
 import { Pits, PIT_RULE, PIT_TEAMS } from './pit.js';
 import { GHOST_DT, QUALI, QualiSim, SPLITS, byLapTime } from './quali.js';
@@ -35,8 +35,27 @@ export const OVERTAKE = { gap: 1.0, power: 0.1, time: 6, zones: 2 };
 // doing the hitting) and how much of the twist it gets.
 const REAR_END = { front: 0.15, twist: 0.25 };
 
-// A corner call shows up this many seconds before you need to slow down.
-const CALL_WARN = 1.4;
+// A corner call shows up `warn` seconds before you need to slow down, timed
+// from your speed now (build 48; before, from the 3-2-1 boards, which assume
+// you arrive at full racing speed, so after an early lift or in traffic the
+// cue came too early): BRAKE! comes `lead` s before the point where braking
+// with `brake` of your car's brakes gets you down to the corner's speed
+// exactly, and only if you're more than `over` × top speed too fast; a lift
+// corner's bar runs down to where lifting gets you there.
+const CALL = { warn: 1.4, lead: 0.15, brake: 0.9, over: 0.1 };
+
+// How far it takes to slow from v to v1 (px/s) braking at B px/s² (plus
+// drag), or by lifting (coasting: PHYS.COAST + (LIFT + DRAG) × speed).
+function brakeDistance(v, v1, B) {
+  if (v <= v1) return 0;
+  return (v * v - v1 * v1) / (2 * (B + PHYS.DRAG * (v + v1) * 0.5));
+}
+function liftDistance(v, v1) {
+  if (v <= v1) return 0;
+  const k = PHYS.LIFT + PHYS.DRAG;
+  const c = PHYS.COAST;
+  return (v - v1) / k - (c / (k * k)) * Math.log((c + k * v) / (c + k * v1));
+}
 
 // AI speed per difficulty. `top` is the corner pace of the fastest cars (a
 // share of the racing line's own speeds) and `spread` how much slower the
@@ -70,10 +89,16 @@ const CALL_WARN = 1.4;
 // car), so you and your teammate share a car. Tuned so each level's
 // qualifying (pole, P10, last) matches build 38 within about 0.3% at pole and
 // a percent down the field (scratch field.mjs, 13 circuits).
+// Build 48: the computer drivers brake later (AI_DRIVE in ai.js, AI_LINE in
+// track.js), about 0.4% a lap quicker, so Normal and Hard (Arcade on and
+// off) have 0.02 less `grip`: poles within 0.1% of build 47 on average over
+// all 25 circuits (tools/sim-pace.mjs), quicker where braking matters
+// (Monaco, Montréal, Baku), slower in fast corners; AI wall hits about a
+// quarter fewer. Easy is unchanged (pole within 0.3%).
 export const DIFFICULTY = {
   easy: { top: 0.85, spread: 0.5, power: 0.915, powerSpread: 0.4, grip: 1, gripSpread: 0.3, chase: 0.08, chaseNear: 0.03 },
-  normal: { top: 0.97, spread: 0.28, power: 1.012, powerSpread: 0.34, grip: 1.07, gripSpread: 0.28, chase: 0.12, chaseNear: 0.03 },
-  hard: { top: 0.97, spread: 0.16, power: 1.045, powerSpread: 0.2, grip: 1.15, gripSpread: 0.16, chase: 0.2, chaseNear: 0.07 },
+  normal: { top: 0.97, spread: 0.28, power: 1.012, powerSpread: 0.34, grip: 1.05, gripSpread: 0.28, chase: 0.12, chaseNear: 0.03 },
+  hard: { top: 0.97, spread: 0.16, power: 1.045, powerSpread: 0.2, grip: 1.13, gripSpread: 0.16, chase: 0.2, chaseNear: 0.07 },
 };
 
 // The Arcade switch (build 36). Arcade on is the game as it was: drifting,
@@ -85,18 +110,25 @@ export const DIFFICULTY = {
 // at the 1 takes nearly all of it). Lap records are kept apart.
 export const ARCADE_OFF = { brake: 0.75 };
 
-// Failures, with Arcade off and tyres & damage on (build 38, roadmap step 3):
-// tyres below `below` can puncture and a car below `below` (1 - damage) can
-// fail, more likely the further below: per second, `rate` × (share of the
-// way from `below` to nothing)², so about a 1 in 4 chance over a lap at 30%,
-// 2 in 3 at 20%. A warning comes when it drops below. A puncture: you limp
-// (PUNCTURE in car.js) until the pits fix it. A failure: STOP THE CAR, out of
-// the race (DNF, no points); the car coasts to a stop and the others drive
-// through it. Every car runs the same risks.
+// Failures, with Arcade off and tyres & damage on (build 38, roadmap step 3;
+// build 48 after the owner had to hit the wall at every corner to retire:
+// a hurt car should be at real risk, and too long a stint a gamble).
+// A car below `car.from` (1 - damage) can break down and tyres below
+// `tyres.from` can puncture: a chance per lap driven of `rate` × (how far
+// below)². So a car at 70% has about a 5% chance a lap, 60% about 18%, 50%
+// about 37%, 30% about 72%; with nothing left it stops at once. Tyres: a
+// stint taking them from 70% to 60% (the 4th lap of a 5-lap race) punctures
+// about 1 time in 5, and at 60% it's about 1 in 2 a lap. A warning comes
+// when it drops below. A puncture: you limp (PUNCTURE in car.js) until the
+// pits fix it, and the car takes `flat` damage a lap driven on it, so a long
+// way on one can end the race. A breakdown: STOP THE CAR, out of the race
+// (DNF, no points); the car coasts to a stop and the others drive through
+// it. Hits do `hits` × the damage they do with Arcade on, car-to-car knocks
+// `cars` ×. Every car runs the same risks.
 // Build 39: a car's `reliability` (teams.js) adds a chance it lets go any
 // time (an engine failure, out): `mech` × (1 - reliability)² per second,
 // about 8% over 12 laps for the least reliable car, 1% for the most.
-export const FAILURE = { below: 0.4, rate: 0.13, mech: 0.0025 };
+export const FAILURE = { car: { from: 0.8, rate: 5.1 }, tyres: { from: 0.7, rate: 67 }, flat: 0.8, hits: 2, cars: 3, mech: 0.0025 };
 
 // The levels with Arcade off. Nobody drifts, so the rivals have your engine
 // and their pace is in fast-corner grip. Hard started as build 36's
@@ -110,8 +142,8 @@ export const FAILURE = { below: 0.4, rate: 0.13, mech: 0.0025 };
 // no extra engine (QualiSim).
 export const DIFFICULTY_OFF = {
   easy: { top: 0.85, spread: 0.5, power: 0.96, powerSpread: 0.4, grip: 1.15, gripSpread: 0.3, chase: 0.08, chaseNear: 0.03 },
-  normal: { top: 0.97, spread: 0.3, power: 0.99, powerSpread: 0.3, grip: 1.24, gripSpread: 0.3, chase: 0.12, chaseNear: 0.03 },
-  hard: { top: 0.97, spread: 0.14, power: 1.005, powerSpread: 0.17, grip: 1.35, gripSpread: 0.17, chase: 0.2, chaseNear: 0.07 },
+  normal: { top: 0.97, spread: 0.3, power: 0.99, powerSpread: 0.3, grip: 1.22, gripSpread: 0.3, chase: 0.12, chaseNear: 0.03 },
+  hard: { top: 0.97, spread: 0.14, power: 1.005, powerSpread: 0.17, grip: 1.33, gripSpread: 0.17, chase: 0.2, chaseNear: 0.07 },
 };
 
 // A level as saved (settings, a season): Easy/Normal/Hard and the Arcade
@@ -214,10 +246,11 @@ export class Race {
     if (mode === 'race' && wear) {
       for (const c of this.cars) {
         c.wears = true;
-        c.wearLap = WEAR.lap;
+        c.wearLap = wearPerLap(laps);
       }
     }
     this.failures = mode === 'race' && wear && !this.arcade;
+    if (this.failures) for (const c of this.cars) c.hitMul = FAILURE.hits;
     this.dnfEndAt = null; // when you've retired: when the race ends for you
     this.showLine = showLine; // the racing line on the road (qualifying, Easy races)
     // Box order: the team list, or (a career's later years) last year's
@@ -798,11 +831,18 @@ export class Race {
     if (note && (note.c !== c || ahead(note.c.at) > n / 2)) {
       if (note.stage !== 'done') note.stage = 'done';
     }
+    // Time left before you need to slow down for c, at your speed now.
+    const B = PHYS.BRAKE * (p.brakeMul || 1) * CALL.brake;
+    const until = (k) => {
+      const a = ahead(k.first ?? k.at); // (a chicane: slow by its first turn)
+      const toCorner = a > n / 2 ? 0 : a * t.ds;
+      const need = k.brake ? brakeDistance(v, k.vOut, B) : liftDistance(v, k.vOut);
+      return (toCorner - need) / Math.max(v, 60);
+    };
     // Each corner is called once (not again after you've slowed for it).
     if (c && c !== this.calledLast && (!note || (note.c !== c && note.stage === 'done' && note.fade < 0.6))) {
-      const toStart = ahead(c.start) > ahead(c.at) ? 0 : ahead(c.start) * t.ds;
-      const tt = toStart / Math.max(v, 60);
-      if (tt < CALL_WARN && v > c.vOut + 0.05 * TOP) {
+      const tt = until(c);
+      if (tt < CALL.warn && v > c.vOut + 0.05 * TOP) {
         note = { c, stage: 'warn', t: 0, fade: 1, tt, warnAt: Math.max(0.6, tt) };
         this.calledLast = c;
       }
@@ -810,9 +850,8 @@ export class Race {
     if (note) {
       note.t += dt;
       if (note.c === c && note.stage !== 'done') {
-        const toStart = ahead(c.start) > ahead(c.at) ? 0 : ahead(c.start) * t.ds;
-        note.tt = toStart / Math.max(v, 60);
-        if (note.stage === 'warn' && c.brake && note.tt < 0.12 && v > c.vOut + 0.12 * TOP) {
+        note.tt = until(c);
+        if (note.stage === 'warn' && c.brake && note.tt < CALL.lead && v > c.vOut + CALL.over * TOP) {
           note.stage = 'brake';
           this.out.push({ t: 'brakeCue' });
         }
@@ -920,7 +959,7 @@ export class Race {
               }
               // A proper knock damages both, the one doing the hitting most.
               if (-rv > WEAR.hitMin) {
-                const dmg = (-rv - WEAR.hitMin) * WEAR.hit * WEAR.car;
+                const dmg = (-rv - WEAR.hitMin) * WEAR.hit * WEAR.car * (this.failures ? FAILURE.cars : 1);
                 a.addDamage(dmg * (aRear ? 1 : bRear ? 0.4 : 0.7), this.events);
                 b.addDamage(dmg * (bRear ? 1 : aRear ? 0.4 : 0.7), this.events);
               }
@@ -1147,19 +1186,22 @@ export class Race {
   }
 
   // Worn tyres and a damaged car with Arcade off (FAILURE): a warning,
-  // then a growing chance of a puncture or of the car giving up.
+  // then a growing chance of a puncture or of the car giving up, per lap
+  // driven (a car crawling along hardly risks anything).
   risk(car, h) {
     const F = FAILURE;
     const you = car === this.player;
     const p = this.player;
     const near = !you && p && !p.finished && this.phase === 'race' && Math.abs(car.pos - p.pos) <= 3;
-    if (!car.puncture && car.tyres < F.below) {
+    const laps = (car.speed * h) / this.track.length;
+    if (car.puncture) car.addDamage(F.flat * laps, this.events);
+    else if (car.tyres < F.tyres.from) {
       if (!car.warnedTyres) {
         car.warnedTyres = true;
         if (you) this.msg('TYRES CRITICAL · BOX', '#ff8a2f', 2.4, 0.85);
       }
-      const x = (F.below - car.tyres) / F.below;
-      if (Math.random() < F.rate * x * x * h) {
+      const d = F.tyres.from - car.tyres;
+      if (Math.random() < F.tyres.rate * d * d * laps) {
         car.puncture = true;
         car.punctures = (car.punctures || 0) + 1;
         if (you) {
@@ -1169,13 +1211,17 @@ export class Race {
       }
     }
     const cond = 1 - car.damage;
-    if (cond < F.below) {
+    if (cond <= 0.001) {
+      this.retire(car, near, 'damage');
+      return;
+    }
+    if (cond < F.car.from) {
       if (!car.warnedCar) {
         car.warnedCar = true;
         if (you) this.msg('CAR DAMAGED · BOX TO REPAIR', '#ff8a2f', 2.4, 0.85);
       }
-      const x = (F.below - cond) / F.below;
-      if (Math.random() < F.rate * x * x * h) {
+      const d = F.car.from - cond;
+      if (Math.random() < F.car.rate * d * d * laps) {
         this.retire(car, near, 'damage');
         return;
       }

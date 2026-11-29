@@ -50,18 +50,27 @@ export const WALL = {
 export const DRIFT = { minSpeed: 230, endSpeed: 130, turn: 1.3, turnIn: 0.4, drag: 55 };
 
 // Tyres and damage (races). A lap of normal driving uses `lap` of a set of
-// tyres (build 38; it was a share per race whatever its length, so a long
-// race never wore them harder): one stop is easy over 5 laps, over 12 laps it
-// means a stint of 6 laps or more down to 40% and below, where (with Arcade
-// off) punctures come; two stops keep them fresher at the cost of a stop.
+// tyres in a 5-lap race, less a lap in longer races (wearPerLap, build 48:
+// 8 laps 7.5%, 12 laps 5.9%), so a stint of about 60% of the race takes them
+// down to 70%, where with Arcade off they can puncture (FAILURE in race.js):
+// over 5 laps a stop after lap 2 or 3 is safe, after lap 1 or 4 a gamble;
+// over 8 laps one stop at halfway (or two); over 12, two (or a gamble).
+// (Build 38 made it a share per lap, so a long race wears them harder; before
+// that it was a share per race whatever its length.)
 // Drifting adds `drift`, sliding `slide` and running off the road
 // at speed `off`, each counted in laps' worth of wear per second. A hit
 // faster than `hitMin` px/s costs `hit` damage per px/s above that
-// (car-to-car knocks count `car` as much). Worn tyres take away up to
+// (car-to-car knocks count `car` as much; with Arcade off both count more,
+// FAILURE.hits and .cars). Worn tyres take away up to
 // `tyreTop` of top speed and pull, hardly at first and more and more as they
 // go (`tyreCurve`); damage takes up to `damageTop`, also growing as it
 // builds up (see conditionOf).
 export const WEAR = { lap: 0.1, drift: 0.08, slide: 0.05, off: 0.15, hitMin: 110, hit: 0.0003, car: 0.6, tyreTop: 0.22, tyreCurve: 1.7, damageTop: 0.45 };
+
+// Tyre wear per lap of normal driving in a race of `laps` laps.
+export function wearPerLap(laps) {
+  return WEAR.lap * Math.pow(5 / clamp(laps || 5, 2, 30), 0.6);
+}
 
 // Share of top speed and pull a car has left with its tyres and damage.
 export function conditionOf(car) {
@@ -146,7 +155,8 @@ export class Car {
     this.launchPenalty = 0;
 
     this.wears = false; // tyre wear and damage count (set by the race)
-    this.wearLap = WEAR.lap; // tyre wear per lap of normal driving
+    this.wearLap = WEAR.lap; // tyre wear per lap of normal driving (the race sets it, wearPerLap)
+    this.hitMul = 1; // damage from a wall hit × this (Arcade off: FAILURE.hits in race.js)
     this.tyres = 1; // 1 = fresh
     this.damage = 0; // 0 = none, 1 = wrecked
     this.hitT = 0; // how recently it took damage (for the HUD flash)
@@ -329,7 +339,7 @@ export class Car {
             this.driftCharge = 0;
           }
           if (vn > 50) events.push({ t: 'wall', car: this, x: this.x + q2.nx * reach, y: this.y + q2.ny * reach, power: vn });
-          if (vn > WEAR.hitMin) this.addDamage((vn - WEAR.hitMin) * WEAR.hit, events);
+          if (vn > WEAR.hitMin) this.addDamage((vn - WEAR.hitMin) * WEAR.hit * this.hitMul, events);
         }
       }
     }

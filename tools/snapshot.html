@@ -120,6 +120,9 @@ const scenes = [
       return { gas: 1, steer: 0, pedal: !!g && g.phase === 'wheels' && g.gun <= 0 && Math.abs(g.m - g.zone) < 0.05 };
     });
   }],
+  ['bahrain', 'timing list: P8, teammate right behind', (r, t, p, run) => timing(r, t, p, run, 7, 8)],
+  ['bahrain', 'timing list: P2, teammate P3', (r, t, p, run) => timing(r, t, p, run, 1, 2)],
+  ['bahrain', 'timing list: P15, teammate P4', (r, t, p, run) => timing(r, t, p, run, 14, 3)],
   ['monza', 'last chance to stop', (r, t, p, run) => { p.lap = 1; placeK(r, t, p, t.pit.start - 150, 650, 20); run(10, () => ({ gas: 1 })); }],
   ['monaco', 'pit lane, outside of the lap', (r, t, p, run) => { placeK(r, t, p, t.pit.start - 2, 620, t.half - 6); run(150, () => ({ gas: 1, steer: 0 })); }],
   // Qualifying: the whole session driven by the bot (`auto`).
@@ -131,6 +134,25 @@ const scenes = [
   ['monza', 'qualifying: lap done', (r, t, p, run) => run(9000, () => ({ auto: true, stop: r.phase === 'finished' && r.finishReal > 1.7 })), QUALI],
   ['monaco', 'qualifying: garage, outside of the lap', (r, t, p, run) => run(250, () => ({ auto: true })), QUALI],
 ];
+
+// The field strung out in a line with you at place `me` and your teammate at
+// `mate` (0 is the leader), for the timing list.
+function timing(r, t, p, run, me, mate) {
+  place(r, t, p, 0.3, 600);
+  const others = r.cars.filter((c) => c !== p);
+  const tm = others.find((c) => c.teamId === p.teamId);
+  const rest = others.filter((c) => c !== tm);
+  const order = [];
+  for (let i = 0, k = 0; i < r.cars.length; i++) order.push(i === me ? p : i === mate ? tm : rest[k++]);
+  order.forEach((c, i) => {
+    placeCar(t, c, 0.3, 600, 95 * (me - i), ((i % 3) - 1) * 22);
+    c.lap = 0;
+  });
+  // Two messages, to see they still fit under the list on a phone.
+  r.msg('CAR DAMAGED · BOX TO REPAIR', '#ff8a2f', 2.4, 0.85);
+  r.msg('TYRES CRITICAL · BOX', '#ff8a2f', 2.4, 0.85);
+  run(20, () => ({ gas: 1 }));
+}
 
 // Like placeCar, at signed sample k (negative before the line), `lat` px
 // right of the centre line, and on lap 0 so the pit entry is open.

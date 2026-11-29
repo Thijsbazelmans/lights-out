@@ -1,6 +1,6 @@
 // Heads-up display, drawn on the canvas in screen pixels.
 
-import { clamp, followRows, formatGap, formatTime, roundRect } from './util.js';
+import { clamp, followRows, formatGap, formatTime, roundRect, timingRows } from './util.js';
 import { PHYS, TIER_COLORS } from './car.js';
 import { gearInfo } from './audio.js';
 import { POINTS } from './season.js';
@@ -161,7 +161,7 @@ export function drawHUD(ctx, race, cam, w, h, ins, opts) {
   // Keep the road ahead clear on a phone held sideways: sit under the timer (or the lights).
   if (shortLandscape) sy = T + (race.phase === 'lights' || (race.phase === 'intro' && isRace) ? 86 : 60);
   drawSpeedPanel(ctx, p, sx, sy, sw, sh);
-  if (p.wears) drawCondition(ctx, p, sx + sw + 8, sy, 104, sh, race.time);
+  if (p.wears) drawCondition(ctx, p, sx + sw + 8, sy, 104, sh, race.time, false, race.failures);
   // ---- on a phone: how far you're steering, and gas and brake ----
   const gauges = !!opts.touchUI;
   if (race.pits) drawPitStatus(ctx, race, p, sx - (gauges ? 14 : 0) - 8 - 84, sy, 84, sh, race.time);
@@ -395,12 +395,15 @@ export function drawCall(ctx, note, cx, y, pw, time) {
 
 // Tyres and car condition: two rows with a percentage and a bar, green to
 // red as they drop; CAR flashes red when you've just taken damage.
-function conditionColor(v, tyres = false) {
-  if (tyres) return v >= 0.75 ? C.green : v >= 0.55 ? C.yellow : v >= 0.35 ? '#ff8a2f' : C.red;
-  return v >= 0.9 ? C.green : v >= 0.75 ? C.yellow : v >= 0.55 ? '#ff8a2f' : C.red;
+// Tyres and car: green, yellow, orange, red. With Arcade off (risk: the
+// race's failures) yellow is just above where they can break (FAILURE in
+// race.js: tyres 70%, car 80%) and red where it gets likely.
+function conditionColor(v, tyres = false, risk = false) {
+  const [g, y, o] = risk ? (tyres ? [0.8, 0.7, 0.62] : [0.9, 0.8, 0.65]) : tyres ? [0.75, 0.55, 0.35] : [0.9, 0.75, 0.55];
+  return v >= g ? C.green : v >= y ? C.yellow : v >= o ? '#ff8a2f' : C.red;
 }
 
-function drawCondition(ctx, p, x, y, w, h, time, compact = false) {
+function drawCondition(ctx, p, x, y, w, h, time, compact = false, risk = false) {
   panel(ctx, x, y, w, h, compact ? 10 : 12);
   const rows = [
     ['TYRES', p.tyres, 0],
@@ -415,7 +418,7 @@ function drawCondition(ctx, p, x, y, w, h, time, compact = false) {
       ctx.fill();
     }
     const flat = k === 0 && p.puncture;
-    const col = flat ? C.red : conditionColor(v, k === 0);
+    const col = flat ? C.red : conditionColor(v, k === 0, risk);
     const pct = flat ? 'FLAT' : `${Math.round(v * 100)}%`;
     text(ctx, label, x + 8, ry + rh * 0.48, `700 ${compact ? 9 : 10}px ${F_UI}`, C.muted);
     text(ctx, pct, x + w - 8, ry + rh * 0.52, `800 ${compact ? 13 : 16}px ${F_DISPLAY}`, col, 'right');
@@ -786,7 +789,7 @@ function drawSideHUD(ctx, race, cam, w, h, ins, opts) {
   const tileY = clamp(g.top + (Math.min(g.height, tileH * 1.4) - tileH) / 2, T + 130, h - tileH - 8);
   drawSpeedTile(ctx, p, tileX, tileY, tileW, tileH);
   const condY = Math.min(tileY + tileH + 6, h - 48);
-  if (p.wears) drawCondition(ctx, p, tileX, condY, tileW, 42, race.time, true);
+  if (p.wears) drawCondition(ctx, p, tileX, condY, tileW, 42, race.time, true, race.failures);
   if (race.pits) {
     // Under the tyres and car readout if there's room, else above the speed.
     const py = condY + 42 + 6 + 24 <= h - ins.bottom - 4 ? condY + 48 : tileY - 30;
@@ -1091,86 +1094,117 @@ function teammateOf(race, p) {
   return race.cars.find((c) => c !== p && c.teamId && c.teamId === p.teamId) || null;
 }
 
-// The timing tower: a window of the order that follows you, plus the leader
-// and your teammate. You and the cars right ahead of and behind you get big
-// rows with the gap to you; the rest are small, with their gap to the leader.
+// The timing list (build 48): the leader, the car ahead of you, you, the car
+// behind and your teammate, always the same number of different cars (9 on
+// a big screen, 5 on a phone): where two of those are the same car, the next
+// car along fills in (timingRows in util.js). Every row has its gap to you;
+// yours, a light bar, has the gap to the leader. Your teammate is in yellow.
+// The tower (big screens) has big rows for you and the cars either side.
 function drawTower(ctx, race, x, y, p) {
-  const w = 184;
+  drawTiming(ctx, race, x, y, p, 184, 9, true);
+}
+
+// Phone held sideways, or a small window: five cars.
+function drawNearby(ctx, race, x, y, p, w) {
+  return drawTiming(ctx, race, x, y, p, w, 5, false);
+}
+
+const YOU_ROW = '#eef2f8';
+const YOU_INK = '#0b0e14';
+
+function drawTiming(ctx, race, x, y, p, w, size, tower) {
   const order = race.order;
-  const mate = teammateOf(race, p);
   const me = order.indexOf(p);
+  if (me < 0) return 0;
+  const mate = teammateOf(race, p);
   const gaps = towerGaps(order);
-  const rows = followRows(order.length, me, 9, [0, order.indexOf(mate)]);
-  const big = (i) => i >= me - 1 && i <= me + 1;
-  const rowH = (i) => (i < 0 ? 8 : big(i) ? 28 : 17);
-  const height = rows.reduce((hgt, i) => hgt + rowH(i), 0) + 10;
+  const rows = timingRows(order.length, me, order.indexOf(mate), size);
+  const wide = w >= 150; // room for positions and tags
+  const big = (i) => tower && i >= me - 1 && i <= me + 1;
+  const rowH = (i) => (i < 0 ? (tower ? 8 : 4) : tower ? (big(i) ? 28 : 17) : wide ? 21 : 19); // (a phone: compact, so messages still fit under it)
+  const height = rows.reduce((hgt, i) => hgt + rowH(i), 0) + 8;
   panel(ctx, x, y, w, height, 10);
-  let ry = y + 5;
+  let ry = y + 4;
   for (const i of rows) {
     if (i < 0) {
       ctx.fillStyle = C.line;
-      ctx.fillRect(x + 12, ry + 3, w - 24, 2);
-      ry += 8;
+      ctx.fillRect(x + 12, ry + rowH(i) / 2 - 1, w - 24, 2);
+      ry += rowH(i);
       continue;
     }
     const c = order[i];
     const h = rowH(i);
-    const isBig = big(i);
-    if (c === p) {
-      ctx.fillStyle = 'rgba(255,255,255,0.16)';
-      roundRect(ctx, x + 4, ry, w - 8, h - 2, 6);
+    const you = c === p;
+    const isMate = c === mate;
+    const large = tower ? big(i) : true;
+    if (you) {
+      ctx.fillStyle = YOU_ROW;
+      roundRect(ctx, x + 3, ry, w - 6, h - 1, 6);
       ctx.fill();
-      ctx.fillStyle = C.lights;
-      roundRect(ctx, x + 4, ry, 4, h - 2, 2);
+    } else if (isMate) {
+      ctx.fillStyle = 'rgba(255,210,63,0.16)';
+      roundRect(ctx, x + 3, ry, w - 6, h - 1, 6);
       ctx.fill();
-    } else if (isBig) {
+    } else if (tower && large) {
       ctx.fillStyle = 'rgba(255,255,255,0.05)';
-      roundRect(ctx, x + 4, ry, w - 8, h - 2, 6);
-      ctx.fill();
-    } else if (c === mate) {
-      ctx.fillStyle = 'rgba(255,210,63,0.1)';
-      roundRect(ctx, x + 4, ry, w - 8, h - 1, 5);
+      roundRect(ctx, x + 3, ry, w - 6, h - 1, 6);
       ctx.fill();
     }
     const base = ry + h / 2;
-    if (isBig) {
-      text(ctx, String(i + 1), x + 22, base + 6, `700 15px ${F_DATA}`, c === p ? C.text : C.muted, 'center');
-      ctx.fillStyle = c.livery.color;
-      ctx.fillRect(x + 37, ry + 5, 4, h - 12);
-      text(ctx, c.code, x + 48, base + 7, `800 19px ${F_DISPLAY}`, c === mate ? C.yellow : C.text);
-      if (c !== p && c.overtake > 0) drawOT(ctx, x + 84, base - 6);
-      let g;
-      let col = C.text;
-      if (c.dnf) {
-        g = 'OUT';
-        col = C.muted;
-      } else if (c === p) {
-        g = i === 0 ? (c.finished ? 'FINISH' : 'LEADER') : formatGap(gaps[i]);
-        col = C.muted;
-      } else if (i < me) {
-        g = `▲ ${(gaps[me] - gaps[i]).toFixed(1)}s`; // ahead of you by
-        col = C.green;
-      } else {
-        g = `▼ ${(gaps[i] - gaps[me]).toFixed(1)}s`; // behind you by
-        col = C.red;
-      }
-      text(ctx, g, x + w - 10, base + 5, `700 14px ${F_DATA}`, col, 'right');
-    } else {
-      text(ctx, String(i + 1), x + 22, base + 4, `700 10px ${F_DATA}`, C.muted, 'center');
-      ctx.fillStyle = c.livery.color;
-      ctx.fillRect(x + 37, ry + 4, 3, h - 8);
-      text(ctx, c.code, x + 48, base + 4, `700 12px ${F_DISPLAY}`, c === mate ? C.yellow : 'rgba(238,242,248,0.75)');
-      const g = c.dnf ? 'OUT' : i === 0 ? (c.finished ? 'FINISH' : 'LEADER') : formatGap(gaps[i]);
-      text(ctx, g, x + w - 10, base + 4, `500 10px ${F_DATA}`, C.muted, 'right');
+    const fs = tower ? (large ? 19 : 12) : wide ? 16 : 14; // driver code
+    const ink = you ? YOU_INK : isMate ? C.yellow : large ? C.text : 'rgba(238,242,248,0.78)';
+    const posX = wide ? x + 20 : null;
+    if (posX) text(ctx, String(i + 1), posX, base + 4, `700 ${tower ? (large ? 15 : 10) : 11}px ${F_DATA}`, you ? YOU_INK : C.muted, 'center');
+    const barX = wide ? x + 34 : x + 9;
+    ctx.fillStyle = c.livery.color;
+    ctx.fillRect(barX, ry + 4, large ? 4 : 3, h - 9);
+    const codeX = barX + (large ? 10 : 9);
+    ctx.font = `800 ${fs}px ${F_DISPLAY}`;
+    const codeW = ctx.measureText(c.code).width;
+    text(ctx, c.code, codeX, base + fs * 0.36, `800 ${fs}px ${F_DISPLAY}`, ink);
+    // Tags after the name: TM for your teammate, OT with overtake mode on,
+    // a purple dot for the fastest lap.
+    let tx = codeX + codeW + 5;
+    if (isMate && wide) {
+      tx = drawTag(ctx, 'TM', tx, base - 6, C.yellow, '#0b0e14');
     }
+    if (!you && c.overtake > 0 && wide) tx = drawTag(ctx, 'OT', tx, base - 6, OT_COL, '#0b0e14');
     if (race.fastest && race.fastest.car === c) {
       ctx.fillStyle = C.purple;
       ctx.beginPath();
-      ctx.arc(x + (isBig ? (c !== p && c.overtake > 0 ? 110 : 96) : 84), base, 3, 0, Math.PI * 2);
+      ctx.arc(tx + 3, base, 3, 0, Math.PI * 2);
       ctx.fill();
     }
+    // The gap: to you, or (your row) to the leader.
+    let g;
+    let col;
+    if (c.dnf) {
+      g = 'OUT';
+      col = you ? YOU_INK : C.muted;
+    } else if (you) {
+      g = i === 0 ? (c.finished ? 'FINISH' : 'LEADER') : `+${gaps[i].toFixed(1)}s`;
+      col = 'rgba(11,14,20,0.62)';
+    } else if (i < me) {
+      g = `▲ ${(gaps[me] - gaps[i]).toFixed(1)}s`; // ahead of you by
+      col = C.green;
+    } else {
+      g = `▼ ${(gaps[i] - gaps[me]).toFixed(1)}s`; // behind you by
+      col = C.red;
+    }
+    const gs = tower ? (large ? 14 : 11) : wide ? 12 : 11;
+    text(ctx, g, x + w - 9, base + gs * 0.36, `700 ${gs}px ${F_DATA}`, col, 'right');
     ry += h;
   }
+  return height;
+}
+
+// A small tag (TM, OT) at x, y; returns where the next one goes.
+function drawTag(ctx, s, x, y, bg, ink) {
+  ctx.fillStyle = bg;
+  roundRect(ctx, x, y, 19, 12, 3);
+  ctx.fill();
+  text(ctx, s, x + 9.5, y + 9.5, `800 9px ${F_DATA}`, ink, 'center');
+  return x + 23;
 }
 
 // Gap to the leader for everyone in race order, built from car-to-car
@@ -1189,48 +1223,6 @@ function towerGaps(order) {
     gaps.push(gaps[i - 1] + g);
   }
   return gaps;
-}
-
-// Phone held sideways: the car ahead of you and behind you (and your
-// teammate), big, with the gap to you.
-function drawNearby(ctx, race, x, y, p, w) {
-  const order = race.order;
-  const idx = order.indexOf(p);
-  const gaps = towerGaps(order);
-  const ahead = order[idx - 1];
-  const behind = order[idx + 1];
-  const lines = [];
-  if (ahead && !ahead.finished) lines.push(['▲', ahead, gaps[idx] - gaps[idx - 1]]);
-  if (behind) lines.push(['▼', behind, gaps[idx + 1] - gaps[idx]]);
-  const mate = teammateOf(race, p);
-  if (mate && mate !== ahead && mate !== behind) lines.push(['TM', mate, Math.abs(gaps[order.indexOf(mate)] - gaps[idx])]);
-  if (!lines.length) return 0;
-  const wide = w >= 150; // room for positions
-  const rh = wide ? 26 : 22;
-  panel(ctx, x, y, w, lines.length * rh + 8, 10);
-  lines.forEach(([arrow, c, g], i) => {
-    const ry = y + 4 + i * rh;
-    const mid = ry + rh / 2;
-    const col = arrow === '▲' ? C.green : arrow === 'TM' ? C.yellow : C.red;
-    const matesAhead = arrow === 'TM' && order.indexOf(c) < idx;
-    text(ctx, arrow, x + 9, mid + 5, `700 ${arrow === 'TM' ? 9 : 12}px ${F_UI}`, col);
-    const cx0 = wide ? x + 45 : x + 25;
-    if (wide) text(ctx, String(order.indexOf(c) + 1), x + 34, mid + 5, `700 11px ${F_DATA}`, C.muted, 'center');
-    ctx.fillStyle = c.livery.color;
-    ctx.fillRect(cx0, ry + 5, 3, rh - 10);
-    text(ctx, c.code, cx0 + 8, mid + 6, `800 ${wide ? 17 : 14}px ${F_DISPLAY}`, arrow === 'TM' ? C.yellow : C.text);
-    if (c.overtake > 0) drawOT(ctx, cx0 + (wide ? 41 : 35), mid - 6);
-    text(ctx, `${arrow === 'TM' ? (matesAhead ? '▲' : '▼') : ''}${g.toFixed(1)}s`, x + w - 8, mid + 5, `700 ${wide ? 13 : 11}px ${F_DATA}`, C.text, 'right');
-  });
-  return lines.length * rh + 8;
-}
-
-// A car with overtake mode on: a small green OT next to its name.
-function drawOT(ctx, x, y) {
-  ctx.fillStyle = OT_COL;
-  roundRect(ctx, x, y, 19, 12, 3);
-  ctx.fill();
-  text(ctx, 'OT', x + 9.5, y + 9.5, `800 9px ${F_DATA}`, '#0b0e14', 'center');
 }
 
 function drawLapList(ctx, race, x, y, w, p) {

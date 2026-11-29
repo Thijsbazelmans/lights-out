@@ -10,14 +10,15 @@
 //   node tools/sim-pace.mjs 1.5-off monza          (a point on the sliding scale)
 //
 // SET overrides that difficulty's DIFFICULTY values for the run (also
-// from/full for DOWNFORCE, push0/push1 for QUALI.push).
+// from/full for DOWNFORCE, push0/push1 for QUALI.push, margin/abrake for
+// AI_LINE in track.js, look/lookV/dead/gain/... for AI_DRIVE in ai.js).
 import { readFileSync } from 'fs';
-import { Track } from '../js/track.js';
+import { AI_LINE, Track } from '../js/track.js';
 import { ALL_REAL } from '../js/data/tracks.js';
 import { DIFFICULTY, DIFFICULTY_OFF, Race } from '../js/race.js';
 import { QUALI } from '../js/quali.js';
 import { DOWNFORCE } from '../js/car.js';
-import { AIDriver } from '../js/ai.js';
+import { AIDriver, AI_DRIVE } from '../js/ai.js';
 import { playerFor, rivalsFor } from '../js/data/teams.js';
 
 const args = process.argv.slice(2);
@@ -32,6 +33,8 @@ const laps = Number(lapsArg);
 for (const kv of (process.env.SET || '').split(',').filter(Boolean)) {
   const [k, v] = kv.split('=');
   if (k === 'from' || k === 'full') DOWNFORCE[k] = Number(v);
+  else if (k === 'margin' || k === 'abrake') AI_LINE[k === 'margin' ? 'margin' : 'brake'] = Number(v);
+  else if (k in AI_DRIVE) AI_DRIVE[k] = Number(v);
   else if (k === 'push0' || k === 'push1') QUALI.push[difficulty][k === 'push0' ? 0 : 1] = Number(v);
   else (arcade ? DIFFICULTY : DIFFICULTY_OFF)[difficulty][k] = Number(v);
 }

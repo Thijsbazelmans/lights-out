@@ -12,6 +12,17 @@ export const AI_KERB = { gap: 36 };
 // a chase pushes it up: beyond about this they overshoot corners.
 export const AI_PACE_TOP = 0.97;
 
+// How a computer driver follows its target speeds: it aims for the slowest
+// one over the next `look` + `lookV` × speed px, brakes when more than
+// `dead` px/s too fast (harder the faster: full brake at `gain` px/s over,
+// at least `min`), and between that and `under` px/s too slow holds `part`
+// throttle. Build 48 (was 40, 0.12, 28, 90): a shorter look and a firmer,
+// quicker foot on the brake, so it brakes later (with AI_LINE.brake in
+// track.js); the owner could lift instead of braking and still win. Its
+// corners were already near the car's limit (about 95% at the slowest
+// point), so the time was in the braking zones.
+export const AI_DRIVE = { look: 20, lookV: 0.04, dead: 8, gain: 40, min: 0.35, under: 12, part: 0.45 };
+
 export class AIDriver {
   constructor(car, track, { pace = 0.93 } = {}) {
     this.car = car;
@@ -141,7 +152,8 @@ export class AIDriver {
     }
     const prof = this.profile;
     let vt = Infinity;
-    const win = Math.round((40 + Math.abs(v) * 0.12) / t.ds);
+    const D = AI_DRIVE;
+    const win = Math.round((D.look + Math.abs(v) * D.lookV) / t.ds);
     for (let k = 0; k <= win; k += 2) vt = Math.min(vt, prof[(idx + k) % n]);
     vt *= (rubber > 1 ? Math.min(Math.max(this.pace, AI_PACE_TOP), this.pace * rubber) : this.pace * rubber) * this.trim;
     if (c.offTrack) vt = Math.min(vt, 320);
@@ -150,9 +162,9 @@ export class AIDriver {
     // Side by side into a corner: whoever is behind backs out of it.
     if (besideAhead && !straight) vt *= 0.95;
 
-    if (v < vt - 12) out.gas = 1;
-    else if (v > vt + 28) out.brake = clamp((v - vt) / 90, 0.35, 1);
-    else out.gas = 0.45;
+    if (v < vt - D.under) out.gas = 1;
+    else if (v > vt + D.dead) out.brake = clamp((v - vt) / D.gain, D.min, 1);
+    else out.gas = D.part;
     // Never push the car in front along: lift, and dab the brake.
     if (touching && v > 40) {
       out.gas = 0;

@@ -86,9 +86,13 @@ export const AI_STOP = { easy: [3.9, 4.9], normal: [3.0, 4.0], hard: [2.7, 3.5],
 // the way), the rest one, around halfway give or take `spread` of the race
 // (at least about a lap), so in a long race some run a long stint on old
 // tyres. A share `careful` of them come in at the next chance once their
-// tyres are down to `tyres`; the rest push on, and with Arcade off can
-// puncture (FAILURE in race.js). Teammates plan their first stops apart.
-export const AI_STRATEGY = { twoStopFrom: 8, twoStop: 0.4, spread: 0.15, careful: 0.5, tyres: 0.42 };
+// tyres are down to `tyres` (with Arcade off just above where they can
+// puncture: FAILURE in race.js); the rest push on and take their chances.
+// Teammates plan their first stops apart. A damaged car comes in to be
+// repaired once its damage is over `repair` (with Arcade off: where it can
+// break down; with Arcade on, where it's slow enough to be worth a stop) for
+// the required stop, `again` for another one.
+export const AI_STRATEGY = { twoStopFrom: 8, twoStop: 0.4, spread: 0.15, careful: 0.5, tyres: { on: 0.42, off: 0.72 }, repair: { on: 0.35, off: 0.2 }, again: { on: 0.5, off: 0.3 } };
 
 // Garage colours and names, in box order: the team list (a career's later
 // years: last year's Constructors' order, Race `pitOrder`).
@@ -189,7 +193,7 @@ export class Pits {
       // Teammate in the pits: stay out a lap rather than queue behind them.
       const mate = car.mate;
       const plans = car.pitPlans || [];
-      if (m === plans[car.stops] && mate && mate.pit && mate.pit.stage !== 'out' && car.damage <= 0.35 && !car.puncture && to > 0) {
+      if (m === plans[car.stops] && mate && mate.pit && mate.pit.stage !== 'out' && car.damage <= this.repairAt() && !car.puncture && to > 0) {
         const next = this.chances.find((x) => x > m);
         if (next != null) plans[car.stops] = next;
       }
@@ -204,11 +208,16 @@ export class Pits {
   wants(car, m) {
     if (!this.allowed(m)) return false;
     if (car.puncture) return true;
-    if (car.stops === 0 && (car.damage > 0.35 || (this.lastChance != null && m >= this.lastChance))) return true;
+    if (car.stops === 0 && (car.damage > this.repairAt() || (this.lastChance != null && m >= this.lastChance))) return true;
     const next = car.pitPlans ? car.pitPlans[car.stops] : null;
     if (next != null && m >= next) return true;
-    if (car.careful && car.tyres < AI_STRATEGY.tyres) return true;
-    return car.damage > 0.5;
+    if (car.careful && car.tyres < AI_STRATEGY.tyres[this.race.failures ? 'off' : 'on']) return true;
+    return car.damage > AI_STRATEGY.again[this.race.failures ? 'off' : 'on'];
+  }
+
+  // Damage at which a computer car comes in for repairs (AI_STRATEGY.repair).
+  repairAt() {
+    return AI_STRATEGY.repair[this.race.failures ? 'off' : 'on'];
   }
 
   // After the cars move: anyone turning in at the entry goes into the pit lane.
