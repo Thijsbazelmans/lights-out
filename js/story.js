@@ -132,6 +132,7 @@ export function raceReport({ c, res, def, t, grid, before, stops, fieldStop }) {
     figure: {
       lead: lead ? { color: team.livery.color, stripe: team.livery.color2, helmet: lead.helmet } : { color: team.livery.color, stripe: team.livery.color2, helmet: '#ffd23f' },
       chase: lead ? { color: team.livery.color, stripe: team.livery.color2, helmet: '#ffd23f' } : mate ? { color: team.livery.color, stripe: team.livery.color2, helmet: mate.helmet } : { color: '#8a8e95', stripe: '#efe6d2', helmet: '#efe6d2' },
+      theme: def.theme,
       caption: dnf ? `${last(mate ? mate.name : team.name)} carries on in ${P}` : mate ? `${lead ? `${last(mate.name)} leads you` : `You lead ${last(mate.name)}`} in ${P}` : `In ${P}`,
     },
     debrief: {

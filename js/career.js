@@ -17,7 +17,7 @@
 // championship season.
 
 import { TEAMS, carScore, driverEntry, teamById } from './data/teams.js';
-import { isComplete, newSeason, playerStanding, teamStanding } from './season.js';
+import { constructorStandings, isComplete, newSeason, playerStanding, teamStanding } from './season.js';
 import { save } from './storage.js';
 
 const VERSION = 2;
@@ -398,6 +398,8 @@ export function signFor(c, teamId) {
   const o = c.offers.find((x) => x.teamId === teamId);
   if (!o) return false;
   const prevCars = carsOf(c.season);
+  // The garages go in order of last year's Constructors' standings.
+  const boxOrder = c.season && isComplete(c.season) ? constructorStandings(c.season).map((r) => r.team.id) : null;
   const firstYear = !c.season;
   const winter = c.winter && c.winter.pending ? c.winter : { ratings: [], retiring: [] };
   if (!firstYear) c.year += 1;
@@ -409,6 +411,7 @@ export function signFor(c, teamId) {
   c.targets = [];
   c.season = newSeason({ laps: c.laps, difficulty: c.difficulty, arcade: c.arcade, team: teamId, seat: o.seat, prevCars, lineup: lineupOf(c) });
   c.season.career = true;
+  if (boxOrder) c.season.pitOrder = boxOrder;
   const mate = mateOf(c);
   c.winter = { year: c.year, first: firstYear, ratings: winter.ratings || [], moves, contract: { teamId, mate: mate ? mate.id : null, expect: o.expect, rank: o.rank, stay: o.keep }, unread: true };
   save.write();

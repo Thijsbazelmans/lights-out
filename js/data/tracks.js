@@ -204,7 +204,10 @@ const REAL = [
   ['melbourne', 'Albert Park', 'Australian Grand Prix', 'Australia', 5.28, 'park', ALBERT_PARK, { runoff: 54, chicanes: [{ at: 0.064, kind: 'medium' }, { at: 0.352, kind: 'fast' }] }],
   ['shanghai', 'Shanghai', 'Chinese Grand Prix', 'China', 5.45, 'china', SHANGHAI],
   ['bahrain', 'Bahrain', 'Bahrain Grand Prix', 'Bahrain', 5.41, 'bahrain', BAHRAIN],
-  ['jeddah', 'Jeddah', 'Saudi Arabian Grand Prix', 'Saudi Arabia', 6.17, 'jeddah', JEDDAH, { runoff: 42, chicanes: [{ at: 0.071, kind: 'slow' }] }],
+  // Jeddah (build 46): the esses after the first chicane sharpened a little
+  // (`amplify`) and walls brought in along them (`walls`), so they need a
+  // lift instead of being flat kinks on the wide road; layout 3 clears records.
+  ['jeddah', 'Jeddah', 'Saudi Arabian Grand Prix', 'Saudi Arabia', 6.17, 'jeddah', JEDDAH, { runoff: 42, chicanes: [{ at: 0.071, kind: 'slow' }], amplify: [{ from: 0.115, to: 0.3, k: 1.3 }], walls: [{ from: 0.11, to: 0.31, runoff: 26 }], layout: 3 }],
   ['montreal', 'Montréal', 'Canadian Grand Prix', 'Canada', 4.36, 'island', MONTREAL, { runoff: 50, pit: { side: -1, shift: 250 }, chicanes: [{ at: 0.225, kind: 'medium' }, { at: 0.357, kind: 'medium' }, { at: 0.542, kind: 'medium' }, { at: 0.937, kind: 'slow' }] }],
   ['barcelona', 'Barcelona', 'Barcelona-Catalunya Grand Prix', 'Spain', 4.66, 'dry', BARCELONA, { chicanes: [{ at: 0.155, kind: 'medium', rebuild: false }] }],
   ['austria', 'Red Bull Ring', 'Austrian Grand Prix', 'Austria', 4.32, 'alpine', RED_BULL_RING],

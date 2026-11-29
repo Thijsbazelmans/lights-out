@@ -156,7 +156,7 @@ export class Race {
   // computer drivers' qualifying laps from an earlier run of this session.
   // challenge (time trial): a lap someone sent you (challenge.js), raced as
   // the ghost instead of your own best.
-  constructor({ track, mode, laps = 3, difficulty = 'normal', arcade = true, player = null, rivals = [], record = null, wear = true, autoPit = false, grid = null, form = null, field = null, challenge = null }) {
+  constructor({ track, mode, laps = 3, difficulty = 'normal', arcade = true, player = null, rivals = [], record = null, wear = true, autoPit = false, grid = null, form = null, field = null, challenge = null, pitOrder = null, showLine = false }) {
     this.track = track;
     this.mode = mode; // 'race' | 'quali' | 'trial' | 'attract'
     this.totalLaps = mode === 'race' ? laps : Infinity;
@@ -218,7 +218,13 @@ export class Race {
     }
     this.failures = mode === 'race' && wear && !this.arcade;
     this.dnfEndAt = null; // when you've retired: when the race ends for you
-    track.pitTeams = PIT_TEAMS;
+    this.showLine = showLine; // the racing line on the road (qualifying, Easy races)
+    // Box order: the team list, or (a career's later years) last year's
+    // Constructors' standings, the champions first.
+    const order = pitOrder ? pitOrder.map((id) => PIT_TEAMS.find((t) => t.id === id)).filter(Boolean) : [];
+    this.pitTeams = order.length === PIT_TEAMS.length ? order : PIT_TEAMS;
+    track.pitTeams = this.pitTeams;
+    track.pitKey = this.pitTeams.map((t) => t.short).join(''); // (phone tiles show the garages)
     this.pits = mode === 'race' && wear && track.pit ? new Pits(this, { auto: autoPit }) : null;
     // Qualifying: you start in your garage, and the pit lane takes you out.
     this.lane = mode === 'quali' && track.pit ? new Pits(this) : null;
@@ -1567,7 +1573,7 @@ export class Race {
       }
       if (x < view.minX - 80 || x > view.maxX + 80 || y < view.minY - 80 || y > view.maxY + 80) continue;
       const done = s.done || [false, false, false, false];
-      const team = PIT_TEAMS[c.box];
+      const team = this.pitTeams[c.box];
       const jacked = s.stage === 'box';
       const people = [
         [13, -20 - (done[0] ? 9 : 0)],
@@ -1628,6 +1634,7 @@ export class Race {
       t.drawGround(ctx, view);
       t.drawSurface(ctx, view, this.hints !== false);
     }
+    if (this.showLine) t.drawRacingLine(ctx, view);
     this.skids.draw(ctx, view);
     if (this.pits) this.drawPitArrows(ctx);
     if (!still) t.drawDecor(ctx, view);

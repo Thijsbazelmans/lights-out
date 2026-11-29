@@ -90,7 +90,8 @@ export const AI_STOP = { easy: [3.9, 4.9], normal: [3.0, 4.0], hard: [2.7, 3.5],
 // puncture (FAILURE in race.js). Teammates plan their first stops apart.
 export const AI_STRATEGY = { twoStopFrom: 8, twoStop: 0.4, spread: 0.15, careful: 0.5, tyres: 0.42 };
 
-// Garage colours and names, in box order (the same as the team list).
+// Garage colours and names, in box order: the team list (a career's later
+// years: last year's Constructors' order, Race `pitOrder`).
 export const PIT_TEAMS = TEAMS.map((t) => ({ id: t.id, color: t.livery.color, color2: t.livery.color2, short: t.code }));
 
 export const WHEELS = ['FRONT LEFT', 'FRONT RIGHT', 'REAR LEFT', 'REAR RIGHT'];
@@ -111,7 +112,7 @@ export class Pits {
     const t = this.track;
     this.gate = t.pit.start * t.ds; // where the entry is, along the lap (px, negative before the line)
     for (const c of race.cars) {
-      c.box = Math.max(0, TEAMS.findIndex((tm) => tm.id === c.teamId));
+      c.box = Math.max(0, (race.pitTeams || PIT_TEAMS).findIndex((tm) => tm.id === c.teamId));
       c.stops = 0;
       c.stopTimes = [];
       c.laneTimes = []; // entry to exit, s

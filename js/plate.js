@@ -139,16 +139,34 @@ export function carG({ color = RED, stripe = PAPER, helmet = '#e9a825', ink = IN
   </g>`;
 }
 
-// Two cars on a bend, the leader first: the picture for a race report.
-export function duelSVG(lead, chase) {
+// Two cars on a bend, the leader first: the picture for a race report, in
+// the circuit's own colours (theme from js/data/tracks.js: grass or sand or
+// concrete, trees or buildings, its kerbs and road).
+export function duelSVG(lead, chase, theme = {}) {
   const road = 'M -30 150 C 40 104, 140 82, 250 76';
+  const T = { groundColor: '#2d4a26', runoff: '#4a8639', asphalt: '#3a3d45', edge: '#efefef', kerbA: '#d8262c', kerbB: '#f4f4f4', tree: ['#2c6428', '#25591f'], building: ['#9a9a96', '#b7b2a6'], decor: 'trees', ...theme };
+  const built = /street|night|city|harbour/.test(T.decor || '') || T.groundKind === 'concrete' || T.groundKind === 'night';
+  const dry = /desert|sand|dune/.test(`${T.decor} ${T.groundKind} ${T.runoffKind}`);
+  const c1 = (T.tree && T.tree[0]) || '#2c6428';
+  const c2 = (T.tree && T.tree[1]) || c1;
+  const b1 = (T.building && T.building[0]) || '#9a9a96';
+  const b2 = (T.building && T.building[1]) || b1;
+  const water = T.groundKind === 'water' || T.decor === 'boats';
+  const decor = water
+    ? `<path d="M10 16 L46 14 Q54 18 46 22 L10 20 Z" fill="#f4f1ea"/><path d="M150 112 L182 110 Q189 114 182 118 L150 116 Z" fill="#f4f1ea"/>`
+    : built
+    ? `<rect x="4" y="2" width="38" height="26" fill="${b1}"/><rect x="46" y="0" width="26" height="18" fill="${b2}"/><rect x="176" y="106" width="44" height="24" fill="${b1}"/>`
+    : dry
+      ? `<ellipse cx="30" cy="20" rx="24" ry="7" fill="${T.runoff}" opacity="0.6"/><ellipse cx="190" cy="118" rx="28" ry="8" fill="${T.runoff}" opacity="0.6"/>`
+      : `<circle cx="26" cy="22" r="17" fill="${c1}"/><circle cx="56" cy="10" r="11" fill="${c2}"/><circle cx="196" cy="122" r="18" fill="${c1}"/>`;
   return `<svg viewBox="0 0 220 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <rect width="220" height="130" fill="#2f6b3e"/>
-    <circle cx="26" cy="22" r="17" fill="#24532f"/><circle cx="56" cy="10" r="11" fill="#24532f"/><circle cx="196" cy="122" r="18" fill="#24532f"/>
-    <path d="${road}" stroke="${PAPER}" stroke-width="86" fill="none"/>
-    <path d="${road}" stroke="${RED}" stroke-width="86" stroke-dasharray="9 9" fill="none"/>
-    <path d="${road}" stroke="${PAPER}" stroke-width="76" fill="none"/>
-    <path d="${road}" stroke="#3d4048" stroke-width="72" fill="none"/>
+    <rect width="220" height="130" fill="${T.groundColor}"/>
+    ${decor}
+    <path d="${road}" stroke="${T.runoff}" stroke-width="104" fill="none"/>
+    <path d="${road}" stroke="${T.kerbB}" stroke-width="86" fill="none"/>
+    <path d="${road}" stroke="${T.kerbA}" stroke-width="86" stroke-dasharray="9 9" fill="none"/>
+    <path d="${road}" stroke="${T.edge}" stroke-width="76" fill="none"/>
+    <path d="${road}" stroke="${T.asphalt}" stroke-width="72" fill="none"/>
     <g transform="translate(56 118) rotate(-27) scale(0.52)">${carG(chase)}</g>
     <g transform="translate(140 84) rotate(-11) scale(0.52)">${carG(lead)}</g>
   </svg>`;

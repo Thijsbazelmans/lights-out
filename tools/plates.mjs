@@ -4,7 +4,8 @@
 // drawing is worked out here once: the centre line, simplified and turned to
 // fit a landscape plate, the corners numbered from the start line (a chicane's
 // two halves as one, "4–5") with the slowest speed a car on the racing line
-// takes through each, and how much of the lap is flat out.
+// takes through each, and how much of the lap is flat out (a bot lap's share
+// of time with the gas fully down).
 //
 //   node tools/plates.mjs        (run again when a circuit's shape changes)
 
@@ -12,6 +13,9 @@ import { writeFileSync } from 'fs';
 import { Track } from '../js/track.js';
 import { ALL_REAL } from '../js/data/tracks.js';
 import { PHYS } from '../js/car.js';
+import { Race } from '../js/race.js';
+import { AIDriver } from '../js/ai.js';
+import { playerFor } from '../js/data/teams.js';
 
 const KMH = 0.447; // px/s to km/h, as the HUD shows it
 const BOX = 1000; // the drawing's width; its height follows the shape
@@ -62,6 +66,29 @@ function corners(t) {
   return out.sort((a, b) => a.at - b.at);
 }
 
+// How much of a lap is flat out, as a driver feels it: a bot (the computer
+// drivers' code, at full pace) drives a time-trial lap after a flying start,
+// and we count the share of the lap's time with the gas fully down.
+function flatShare(t) {
+  Math.random = (() => {
+    let a = 7;
+    return () => ((a = (a * 16807) % 2147483647) - 1) / 2147483646;
+  })();
+  const r = new Race({ track: t, mode: 'trial', player: playerFor('ferrari', 1), record: {} });
+  const bot = new AIDriver(r.player, t, { pace: 1 });
+  let full = 0;
+  let all = 0;
+  for (let k = 0; k < 60 * 240 && r.player.lap < 2; k++) {
+    const input = r.phase === 'race' ? bot.control(1 / 60, r.cars, 1, r.time) : { gas: 0, brake: 0, steer: 0, analog: true };
+    if (r.player.lap === 1) {
+      all++;
+      if (input.gas >= 0.95 && !(input.brake > 0.05)) full++;
+    }
+    r.update(1 / 60, input);
+  }
+  return all ? full / all : null;
+}
+
 const plates = {};
 for (const def of ALL_REAL) {
   const t = new Track(def);
@@ -106,7 +133,7 @@ for (const def of ALL_REAL) {
       }
     } else groups.push({ from: i + 1, to: i + 1, at: c.at, end: c.end, v: c.v, apex: c.apex, deg: c.deg, dirs: c.dir > 0 ? 'R' : 'L' });
   });
-  const flat = t.vProfile.reduce((s, v) => s + (v >= PHYS.TOP * 0.97 ? 1 : 0), 0) / n;
+  const flat = flatShare(t) ?? t.vProfile.reduce((s, v) => s + (v >= PHYS.TOP * 0.97 ? 1 : 0), 0) / n;
   const dirAt = Math.round(n * 0.015);
   plates[def.id] = {
     w: Math.round((best.x1 - x0) * scale),

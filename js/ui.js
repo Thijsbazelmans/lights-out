@@ -1205,7 +1205,7 @@ export function createUI(root, h) {
         <h1 class="headline">${esc(rep.headline)}</h1>
         <p class="standfirst">${esc(rep.standfirst)}</p>
         <div class="news-cols">
-          <figure>${duelSVG(rep.figure.lead, rep.figure.chase)}<figcaption>${esc(rep.figure.caption)}</figcaption></figure>
+          <figure>${duelSVG(rep.figure.lead, rep.figure.chase, rep.figure.theme)}<figcaption>${esc(rep.figure.caption)}</figcaption></figure>
           <div class="col"><span class="label">The race</span><p>${esc(rep.race)}</p></div>
           <div class="col"><span class="label">Around the paddock</span><p>${esc(rep.paddock)}</p></div>
         </div>

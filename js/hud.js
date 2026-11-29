@@ -968,11 +968,17 @@ function drawGhostTag(ctx, race, cam) {
   if (!g || !who) return;
   if (race.quali ? race.quali.stage !== 'flying' : !race.challenge) return;
   const [x, y] = cam.toScreen(g.x, g.y);
+  // Faint, and gone when the ghost is right on top of your car (build 46:
+  // the tag over your own car was confusing); back as it pulls away.
+  const p = race.player;
+  const [px, py] = p ? cam.toScreen(p.x, p.y) : [Infinity, Infinity];
+  const fade = clamp((Math.hypot(x - px, y - py) - 34) / 70, 0, 1);
+  if (fade <= 0.02) return;
   const label = race.quali ? `POLE · ${who.code}` : shortName(who.name, 12);
   ctx.font = `800 11px ${F_DISPLAY}`;
   const tw = ctx.measureText(label).width + 14;
   ctx.save();
-  ctx.globalAlpha = 0.85;
+  ctx.globalAlpha = 0.55 * fade;
   ctx.fillStyle = 'rgba(11,14,20,0.75)';
   roundRect(ctx, x - tw / 2, y - 40, tw, 17, 6);
   ctx.fill();

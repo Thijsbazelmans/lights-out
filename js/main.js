@@ -20,7 +20,7 @@ import { raceReport, winterReport } from './story.js';
 import { POINTS, ROUNDS, abandonSeason, currentSeason, isComplete, nextTrack, playerStanding, recordRound, seasonCars, standings, startSeason, teamStanding } from './season.js';
 
 // Bump together with --build in css/style.css and CACHE in sw.js.
-const BUILD = '45';
+const BUILD = '46';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -414,6 +414,9 @@ function launch({ mode, trackId, laps, difficulty, arcade = true, team, seat, gr
     form,
     field,
     challenge,
+    pitOrder: (mode === 'season' || mode === 'quali') && activeSeason() ? activeSeason().pitOrder || null : null,
+    // The racing line on the road: in qualifying, and in races on Easy.
+    showLine: mode === 'quali' || mode === 'raceQuali' || (lv.difficulty === 'easy' && mode !== 'trial'),
   });
   if (PHONE) {
     state.race.particles.max = phoneParticles();

@@ -221,6 +221,7 @@ export class Track {
     const ctrl = def.points.map(([x, y]) => ({ x: x * s, y: y * s }));
     this.buildCenterline(ctrl);
     if (def.chicanes?.some((c) => c.rebuild !== false)) this.shapeChicanes(def.chicanes.filter((c) => c.rebuild !== false));
+    if (def.amplify) this.amplifyBends(def.amplify);
     this.findCrossings();
     if (this.separateStretches()) {
       // Rebuild from the moved points so spacing and directions stay even.
@@ -274,6 +275,44 @@ export class Track {
     }
     for (; i < n; i++) out.push({ x: this.px[i], y: this.py[i] });
     this.buildCenterline(out);
+  }
+
+  // Bends made sharper over a stretch (a circuit's `amplify`: [{ from, to, k,
+  // span }], lap fractions): each point moves `k` times as far from a line
+  // smoothed over `span` px, eased in and out at the ends. For fast S-bends
+  // that the extra-wide road flattens into kinks you never lift for (build
+  // 46: Jeddah's esses).
+  amplifyBends(list) {
+    const n = this.n;
+    const px = this.px;
+    const py = this.py;
+    const ox = Float64Array.from(px);
+    const oy = Float64Array.from(py);
+    for (const a of list) {
+      const i0 = Math.round(a.from * n);
+      const i1 = Math.round(a.to * n);
+      const w = Math.max(4, Math.round((a.span ?? 420) / this.ds));
+      const ramp = Math.max(1, Math.round((i1 - i0) * 0.2));
+      for (let i = i0; i <= i1; i++) {
+        let sx = 0;
+        let sy = 0;
+        for (let k = -w; k <= w; k++) {
+          const j = (i + k + n) % n;
+          sx += px[j];
+          sy += py[j];
+        }
+        sx /= 2 * w + 1;
+        sy /= 2 * w + 1;
+        const e = Math.max(0, Math.min(1, (i - i0) / ramp, (i1 - i) / ramp));
+        const k = 1 + (a.k - 1) * e * e * (3 - 2 * e);
+        const m = (i + n) % n;
+        ox[m] = sx + (px[m] - sx) * k;
+        oy[m] = sy + (py[m] - sy) * k;
+      }
+    }
+    const pts = [];
+    for (let i = 0; i < n; i++) pts.push({ x: ox[i], y: oy[i] });
+    this.buildCenterline(pts);
   }
 
   // Sausage kerbs: raised blocks on the inside of each chicane turn that
@@ -1060,6 +1099,20 @@ export class Track {
     const W = this.wallDist;
     const wl = new Float64Array(n).fill(W);
     const wr = new Float64Array(n).fill(W);
+    // Walls closer in over a stretch (a circuit's `walls`: [{ from, to,
+    // runoff }], lap fractions), eased in and out.
+    for (const z of this.def.walls || []) {
+      const i0 = Math.round(z.from * n);
+      const i1 = Math.round(z.to * n);
+      const ramp = Math.max(1, Math.round(160 / this.ds));
+      for (let i = i0; i <= i1; i++) {
+        const e = Math.max(0, Math.min(1, (i - i0) / ramp, (i1 - i) / ramp));
+        const d = W + (this.half + z.runoff - W) * e * e * (3 - 2 * e);
+        const m = (i + n) % n;
+        wl[m] = Math.min(wl[m], d);
+        wr[m] = Math.min(wr[m], d);
+      }
+    }
     // The other stretch's sample that set each limit (for drawing one shared
     // barrier between two stretches side by side).
     const pl = new Int32Array(n).fill(-1);
@@ -2020,6 +2073,40 @@ export class Track {
     const F = this.pitFrame;
     const q = clamp(Math.round(k + F.M), 0, 2 * F.M);
     return Math.atan2(-F.nx[q], F.ny[q]);
+  }
+
+  // The racing line as rubber laid on the road (build 46: qualifying, and
+  // races on Easy): a faint dark band along the line the computer cars
+  // drive, only where it's in view.
+  drawRacingLine(ctx, view) {
+    const n = this.n;
+    const rx = this.rx;
+    const ry = this.ry;
+    if (!rx) return;
+    const m = 60;
+    const inView = (i) => rx[i] > view.minX - m && rx[i] < view.maxX + m && ry[i] > view.minY - m && ry[i] < view.maxY + m;
+    ctx.beginPath();
+    let pen = false;
+    for (let k = 0; k <= n; k += 2) {
+      const i = k % n;
+      if (!inView(i)) {
+        pen = false;
+        continue;
+      }
+      if (pen) ctx.lineTo(rx[i], ry[i]);
+      else ctx.moveTo(rx[i], ry[i]);
+      pen = true;
+    }
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.lineWidth = 24;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.16)';
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    ctx.restore();
   }
 
   drawPit(ctx, view) {

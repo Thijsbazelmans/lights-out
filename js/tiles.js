@@ -141,7 +141,7 @@ export function drawTiles(ctx, track, cam, w, h, dpr, hints) {
   // Tiles are drawn as sharp as the closest the camera comes while racing,
   // in steps so a small change of zoom doesn't make them all again.
   const scale = Math.round(dpr * cam.baseZoom(w, h) * 20) / 20;
-  const base = `${track.id}|${scale}|${hints ? 1 : 0}|${fontsReady ? 1 : 0}|`;
+  const base = `${track.id}|${scale}|${hints ? 1 : 0}|${fontsReady ? 1 : 0}|${track.pitKey || ''}|`;
   // Another circuit (or sharpness, or boards on or off): start afresh.
   if (base !== lastBase) {
     clearTiles();
