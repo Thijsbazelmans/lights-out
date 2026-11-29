@@ -9,7 +9,7 @@
 // Release checklist: bump CACHE here, BUILD in js/main.js and --build in
 // css/style.css together.
 
-const CACHE = 'lights-out-v42';
+const CACHE = 'lights-out-v43';
 const CORE = [
   './',
   'index.html',
@@ -36,8 +36,11 @@ const CORE = [
   'js/season.js',
   'js/career.js',
   'js/poster.js',
+  'js/plate.js',
+  'js/story.js',
   'js/data/tracks.js',
   'js/data/teams.js',
+  'js/data/plates.js',
   'js/data/circuits/interlagos.js',
   'js/data/circuits/monaco.js',
   'js/data/circuits/zandvoort.js',

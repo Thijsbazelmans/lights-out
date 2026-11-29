@@ -1,0 +1,109 @@
+// Drawings for the menus, as SVG: a circuit as an engineer's plate (outline,
+// start line, the way round, numbered corners) or a small map, and a car seen
+// from above in any livery. The circuits come from js/data/plates.js (made by
+// tools/plates.mjs), so nothing here builds a Track.
+
+import { PLATES } from './data/plates.js';
+
+const INK = '#1a1714';
+const PAPER = '#efe6d2';
+const RED = '#d2321e';
+
+export function plateData(id) {
+  return PLATES[id] || null;
+}
+
+const pathOf = (p) => `M${p.d.replace(/ /g, ' L')} Z`;
+
+// The way round: an arrow beside the start line, pointing along the lap.
+function startMarks(p, scale) {
+  const [sx, sy] = p.start;
+  const [tx, ty] = p.toward;
+  const a = Math.atan2(ty - sy, tx - sx);
+  const deg = (a * 180) / Math.PI;
+  const off = 34 * scale;
+  const nx = -Math.sin(a) * off;
+  const ny = Math.cos(a) * off;
+  const len = 46 * scale;
+  return `<g transform="translate(${sx} ${sy}) rotate(${deg.toFixed(1)})"><rect x="${-5 * scale}" y="${-22 * scale}" width="${10 * scale}" height="${44 * scale}" fill="${PAPER}" stroke="${INK}" stroke-width="${3 * scale}"/></g>
+    <g transform="translate(${(sx + nx).toFixed(1)} ${(sy + ny).toFixed(1)}) rotate(${deg.toFixed(1)})" fill="none" stroke="${INK}" stroke-width="${3.2 * scale}" stroke-linecap="round" stroke-linejoin="round"><path d="M${-len / 2} 0 L${len / 2} 0 M${len / 2 - 12 * scale} ${-8 * scale} L${len / 2} 0 L${len / 2 - 12 * scale} ${8 * scale}"/></g>`;
+}
+
+// The full plate: outline in ink and red, the start line, and a marker on
+// every corner (a chicane's two halves share one: "4–5").
+export function plateSVG(id, { title = '' } = {}) {
+  const p = PLATES[id];
+  if (!p) return '';
+  const pad = 34;
+  const s = Math.max(p.w, p.h * 1.6) / 1000; // keeps marks the same size on narrow circuits
+  const marks = p.corners
+    .map((c) => {
+      const [x, y] = c.at;
+      const w = (c.n.length > 2 ? 20 + 13 * c.n.length : 44) * s;
+      const h = 40 * s;
+      return `<g transform="translate(${x} ${y})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="${INK}"/><text y="${7.5 * s}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-weight="700" font-size="${22 * s}" fill="${PAPER}">${c.n}</text></g>`;
+    })
+    .join('');
+  const d = pathOf(p);
+  return `<svg class="plate-svg" viewBox="${-pad} ${-pad} ${p.w + pad * 2} ${p.h + pad * 2}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${title ? `${title}: ` : ''}map of the circuit with its corners numbered">
+    <path d="${d}" fill="none" stroke="${INK}" stroke-width="${17 * s}" stroke-linejoin="round"/>
+    <path d="${d}" fill="none" stroke="${RED}" stroke-width="${9.5 * s}" stroke-linejoin="round"/>
+    ${startMarks(p, s)}
+    ${marks}
+  </svg>`;
+}
+
+// A small map: just the outline and the start line.
+export function thumbSVG(id) {
+  const p = PLATES[id];
+  if (!p) return '';
+  const pad = 40;
+  const s = Math.max(p.w, p.h * 1.6) / 1000;
+  const d = pathOf(p);
+  const [sx, sy] = p.start;
+  const [tx, ty] = p.toward;
+  const deg = (Math.atan2(ty - sy, tx - sx) * 180) / Math.PI;
+  return `<svg viewBox="${-pad} ${-pad} ${p.w + pad * 2} ${p.h + pad * 2}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <path d="${d}" fill="none" stroke="${INK}" stroke-width="${30 * s}" stroke-linejoin="round"/>
+    <path d="${d}" fill="none" stroke="${RED}" stroke-width="${17 * s}" stroke-linejoin="round"/>
+    <g transform="translate(${sx} ${sy}) rotate(${deg.toFixed(1)})"><rect x="${-8 * s}" y="${-30 * s}" width="${16 * s}" height="${60 * s}" fill="${PAPER}" stroke="${INK}" stroke-width="${5 * s}"/></g>
+  </svg>`;
+}
+
+// A car seen from above, pointing along +x, about 126 long and 58 wide:
+// body in `color`, a stripe in `stripe`, the driver's helmet. Returns a <g>
+// to place with a transform.
+export function carG({ color = RED, stripe = PAPER, helmet = '#e9a825', ink = INK } = {}) {
+  return `<g>
+    <rect x="-63" y="-22" width="11" height="44" rx="2" fill="${ink}"/>
+    <rect x="-61" y="-19" width="6" height="38" fill="${color}"/>
+    <path d="M-40 -9 L-38 -20 M-40 9 L-38 20 M27 -4 L30 -18 M27 4 L30 18 M19 -5 L33 -18 M19 5 L33 18" stroke="${ink}" stroke-width="2" fill="none"/>
+    <rect x="-51" y="-29" width="24" height="12" rx="3" fill="${ink}"/>
+    <rect x="-51" y="17" width="24" height="12" rx="3" fill="${ink}"/>
+    <rect x="22" y="-27" width="18" height="10" rx="3" fill="${ink}"/>
+    <rect x="22" y="17" width="18" height="10" rx="3" fill="${ink}"/>
+    <path d="M-52 -7 L-36 -8 C-28 -17 -10 -17 -2 -15 L6 -8 L44 -4.5 L56 -2.5 L56 2.5 L44 4.5 L6 8 L-2 15 C-10 17 -28 17 -36 8 L-52 7 Z" fill="${color}"/>
+    <path d="M-48 -1.8 L54 -1.2 L54 1.2 L-48 1.8 Z" fill="${stripe}"/>
+    <path d="M50 -25 L58 -25 L62 -6 L62 6 L58 25 L50 25 L53 6 L53 -6 Z" fill="${color}"/>
+    <rect x="48" y="-28" width="11" height="4" fill="${ink}"/>
+    <rect x="48" y="24" width="11" height="4" fill="${ink}"/>
+    <ellipse cx="-3" cy="0" rx="10" ry="6.6" fill="${ink}"/>
+    <circle cx="-2" cy="0" r="4.8" fill="${helmet}"/>
+    <path d="M-11 -6.5 C1 -8.5 9.5 -4 9.5 0 C9.5 4 1 8.5 -11 6.5" fill="none" stroke="${ink}" stroke-width="2"/>
+  </g>`;
+}
+
+// Two cars on a bend, the leader first: the picture for a race report.
+export function duelSVG(lead, chase) {
+  const road = 'M -30 150 C 40 104, 140 82, 250 76';
+  return `<svg viewBox="0 0 220 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="220" height="130" fill="#2f6b3e"/>
+    <circle cx="26" cy="22" r="17" fill="#24532f"/><circle cx="56" cy="10" r="11" fill="#24532f"/><circle cx="196" cy="122" r="18" fill="#24532f"/>
+    <path d="${road}" stroke="${PAPER}" stroke-width="86" fill="none"/>
+    <path d="${road}" stroke="${RED}" stroke-width="86" stroke-dasharray="9 9" fill="none"/>
+    <path d="${road}" stroke="${PAPER}" stroke-width="76" fill="none"/>
+    <path d="${road}" stroke="#3d4048" stroke-width="72" fill="none"/>
+    <g transform="translate(56 118) rotate(-27) scale(0.52)">${carG(chase)}</g>
+    <g transform="translate(140 84) rotate(-11) scale(0.52)">${carG(lead)}</g>
+  </svg>`;
+}

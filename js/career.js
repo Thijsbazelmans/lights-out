@@ -1,19 +1,27 @@
-// A career (build 41, roadmap step 5). You start as a newcomer with offers
-// from the back of the grid and take the weaker driver's seat, so your
-// teammate is the yardstick. Every race the team sets a target: a finishing
-// position for where its car stands, and beating your teammate. How you do
-// builds (or costs) your reputation, and at the end of each year the teams
-// make offers that match it: the top teams want a strong record, and your
-// own team keeps you if you met enough of its targets. Every year is a full
-// season with its own car development (season.js); the cars carry half of
-// last year's development into the winter. Kept in `save.career`, apart from
-// a championship season.
+// A career (build 41, roadmap step 5; drivers and the market build 43). You
+// start as a newcomer with offers from the back of the grid and take the
+// weaker driver's seat, so your teammate is the yardstick. Every race the team
+// sets a target: a finishing position for where its car stands, and beating
+// your teammate. How you do builds (or costs) your reputation, and at the end
+// of each year the teams make offers that match it: the top teams want a
+// strong record, and your own team keeps you if you met enough of its
+// targets. Every year is a full season with its own car development
+// (season.js); the cars carry half of last year's development into the winter.
+//
+// The other drivers live in the career too (`c.drivers`): a rating (`skill`,
+// shown out of 100), an age, a contract. Each winter young drivers improve,
+// older ones fade, beating your teammate helps; a few retire. When you sign
+// somewhere the seats move down the grid (`market`): the driver you replace
+// looks for a seat, teams with a driver out of contract may sign someone
+// better, rookies fill what's left. Kept in `save.career`, apart from a
+// championship season.
 
-import { TEAMS, carScore, teamById } from './data/teams.js';
+import { TEAMS, carScore, driverEntry, teamById } from './data/teams.js';
 import { isComplete, newSeason, playerStanding, teamStanding } from './season.js';
 import { save } from './storage.js';
 
-const VERSION = 1;
+const VERSION = 2;
+const FIRST_YEAR = 2026; // the calendar year of career year 1
 
 // Reputation runs 0 to 100 and starts at `start`. Each race: `pos` for
 // meeting the position target and `mate` for beating your teammate (missing
@@ -23,8 +31,50 @@ const VERSION = 1;
 // its position targets. Up to `offers` teams make an offer.
 export const CAREER = { start: 20, pos: 1, mate: 1, miss: 1, podium: 1, win: 2, top: 3, topRep: 75, mid: 4, midRep: 45, keep: 0.5, offers: 3 };
 
+// The drivers' winters. `grow`: rating change a year by age (up to that age),
+// ±`noise`; `h2h`: × (share of races ahead of the teammate − 0.5); ratings
+// stay within `floor`..1. Retirement: from `oldAge` (chance `old`), from
+// `fadeAge` with a rating under `fadeBelow` (chance `fade`), at most `maxRetire`
+// a winter. The market: a driver out of contract re-signs first with chance
+// `loyal`; a team swaps one that didn't for a driver at least `better`
+// better, and takes a driver from a team with a slower car only if they're
+// `poach` better than anyone free; at most `swaps` such moves a winter.
+// Rookies: rating `rookie` (low, high), age 18–20. Contracts 1–3 years.
+export const DRIVERS = {
+  grow: [
+    [21, 0.035],
+    [24, 0.02],
+    [28, 0.008],
+    [32, 0],
+    [35, -0.012],
+    [99, -0.025],
+  ],
+  noise: 0.015,
+  h2h: 0.03,
+  floor: 0.55,
+  oldAge: 41,
+  old: 0.5,
+  fadeAge: 37,
+  fadeBelow: 0.84,
+  fade: 0.4,
+  maxRetire: 2,
+  loyal: 0.6,
+  better: 0.04,
+  poach: 0.03,
+  swaps: 3,
+  rookie: [0.62, 0.74],
+};
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
+
+export const yearOf = (c) => FIRST_YEAR + c.year - 1;
+export const ageOf = (c, d) => yearOf(c) - d.born;
+export const rating = (d) => Math.round(d.skill * 100);
+
 export function currentCareer() {
   const c = save.career;
+  if (c && c.version === 1) upgrade(c);
   return c && c.version === VERSION ? c : null;
 }
 
@@ -41,43 +91,112 @@ function carRanks(cars) {
   return Object.fromEntries(rows.map((r, i) => [r.id, i + 1]));
 }
 
-// The seat you'd take at a team: the weaker of its two drivers.
-function seatAt(team) {
-  return team.drivers[0].skill <= team.drivers[1].skill ? 0 : 1;
+// ---------- the drivers ----------
+
+// Everyone on the 2026 grid, with a contract running out after year 1, 2 or 3.
+function firstDrivers() {
+  const drivers = {};
+  const seats = {};
+  for (const t of TEAMS) {
+    seats[t.id] = t.drivers.map((d) => d.id);
+    for (const d of t.drivers) drivers[d.id] = { id: d.id, code: d.code, name: d.name, helmet: d.helmet, skill: d.skill, born: d.born, team: t.id, until: 1 + Math.floor(Math.random() * 3) };
+  }
+  return { drivers, seats };
 }
 
-// The finish a team expects from a car ranked `rank` of 11.
+// A career from build 41/42: give it the drivers, seated as this year's line-up.
+function upgrade(c) {
+  const { drivers, seats } = firstDrivers();
+  if (c.season && c.season.lineup) {
+    for (const t of TEAMS) seats[t.id] = c.season.lineup.filter((d) => d.teamId === t.id).map((d) => d.id);
+    for (const d of Object.values(drivers)) if (!Object.values(seats).some((s) => s.includes(d.id))) d.team = null;
+  }
+  c.drivers = drivers;
+  c.seats = seats;
+  c.winter = null;
+  c.version = VERSION;
+  save.write();
+}
+
+const driver = (c, id) => c.drivers[id];
+
+// The weaker of a team's two drivers: the seat you'd take.
+function weakerSeat(c, teamId) {
+  const s = c.seats[teamId];
+  const sk = (i) => (s[i] === 'you' ? 2 : s[i] && driver(c, s[i]) ? driver(c, s[i]).skill : -1);
+  return sk(0) <= sk(1) ? 0 : 1;
+}
+
+// Your teammate this year.
+export function mateOf(c) {
+  const s = c.seats[c.team];
+  const id = s && s.find((x) => x !== 'you');
+  return id ? driver(c, id) : null;
+}
+
+// This year's line-up for season.js.
+function lineupOf(c) {
+  const out = [];
+  for (const t of TEAMS)
+    for (const id of c.seats[t.id]) {
+      if (id === 'you') out.push({ id: 'you', code: 'YOU', name: 'You', teamId: t.id });
+      else if (id) out.push({ id, code: driver(c, id).code, name: driver(c, id).name, teamId: t.id });
+    }
+  return out;
+}
+
+// The other 21 cars for a race: each driver's own rating and helmet in their
+// team's car.
+export function careerRivals(c) {
+  return c.season.lineup.filter((d) => d.id !== 'you').map((d) => driverEntry(teamById(d.teamId), driver(c, d.id)));
+}
+
+// ---------- offers ----------
+
 function expected(rank) {
   return Math.min(18, Math.max(3, rank * 2));
 }
 
-function offer(teamId, ranks, keep = false) {
-  const team = teamById(teamId);
-  const seat = seatAt(team);
-  return { teamId, seat, mate: team.drivers[1 - seat].name, rank: ranks[teamId], expect: expected(ranks[teamId]), keep };
+function offer(c, teamId, ranks, keep = false) {
+  const seat = keep ? c.seats[teamId].indexOf('you') : weakerSeat(c, teamId);
+  const mateId = c.seats[teamId][1 - seat];
+  const mate = mateId && mateId !== 'you' ? driver(c, mateId) : null;
+  return { teamId, seat, mate: mate ? mate.name : '', mateId: mate ? mate.id : null, rank: ranks[teamId], expect: expected(ranks[teamId]), keep };
 }
 
 // Who wants you, by your reputation and their car: the best seat you can
 // get, a couple more, and your own team if it keeps you.
-function makeOffers(rep, ranks, keepTeam) {
+function makeOffers(c, rep, ranks, keepTeam) {
   const C = CAREER;
   const want = (rank) => (rank <= C.top ? C.topRep : rank <= C.top + C.mid ? C.midRep : 0);
-  const able = TEAMS.map((t) => t.id).filter((id) => rep >= want(ranks[id]) && id !== keepTeam).sort((a, b) => ranks[a] - ranks[b]);
+  // (Your own team only through `keepTeam`: if it isn't keeping you, it doesn't want you.)
+  const able = TEAMS.map((t) => t.id).filter((id) => rep >= want(ranks[id]) && id !== keepTeam && id !== c.team).sort((a, b) => ranks[a] - ranks[b]);
   const picks = able.length ? [able[0]] : [];
   const rest = able.slice(1);
   while (picks.length < C.offers - (keepTeam ? 1 : 0) && rest.length) picks.push(rest.splice(Math.floor(Math.random() * rest.length), 1)[0]);
-  const out = picks.map((id) => offer(id, ranks));
-  if (keepTeam) out.unshift(offer(keepTeam, ranks, true));
+  const out = picks.map((id) => offer(c, id, ranks));
+  if (keepTeam) out.unshift(offer(c, keepTeam, ranks, true));
   return out.sort((a, b) => a.rank - b.rank);
+}
+
+// Teams that would sign you now (better cars than yours first): for the
+// paddock rumours after a race.
+export function interest(c) {
+  const C = CAREER;
+  const ranks = carRanks(carsOf(c.season));
+  const want = (rank) => (rank <= C.top ? C.topRep : rank <= C.top + C.mid ? C.midRep : 0);
+  const mine = ranks[c.team];
+  const better = TEAMS.map((t) => t.id).filter((id) => ranks[id] < mine);
+  return {
+    want: better.filter((id) => c.rep >= want(ranks[id])).sort((a, b) => ranks[a] - ranks[b]),
+    watching: better.filter((id) => c.rep < want(ranks[id]) && c.rep >= want(ranks[id]) - 10).sort((a, b) => ranks[a] - ranks[b]),
+  };
 }
 
 export function startCareer({ laps, difficulty, arcade = true }) {
   const ranks = carRanks(null);
-  // Year 1: offers from three of the five slowest cars.
-  const back = TEAMS.map((t) => t.id).filter((id) => ranks[id] > TEAMS.length - 5);
-  const picks = [];
-  while (picks.length < 3 && back.length) picks.push(back.splice(Math.floor(Math.random() * back.length), 1)[0]);
-  save.career = {
+  const { drivers, seats } = firstDrivers();
+  const c = {
     version: VERSION,
     laps,
     difficulty,
@@ -87,38 +206,224 @@ export function startCareer({ laps, difficulty, arcade = true }) {
     team: null,
     seat: 1,
     season: null, // this year's season (season.js newSeason)
-    offers: picks.map((id) => offer(id, ranks)).sort((a, b) => a.rank - b.rank),
+    offers: [],
     kept: null, // after a year: did your team want to keep you?
     targets: [], // this year, per race: { pos, target, metPos, beatMate }
     history: [], // per year: { year, team, pos, points, wins, podiums, teamPos, met, races, rep }
+    drivers, // id -> { id, code, name, helmet, skill, born, team, until, rookie?, retired? }
+    seats, // team id -> [driver id | 'you', driver id | 'you']
+    winter: null, // what changed over the last winter (shown once): ratings, moves, retirements
     startedAt: Date.now(),
   };
+  // Year 1: offers from three of the five slowest cars.
+  const back = TEAMS.map((t) => t.id).filter((id) => ranks[id] > TEAMS.length - 5);
+  const picks = [];
+  while (picks.length < 3 && back.length) picks.push(back.splice(Math.floor(Math.random() * back.length), 1)[0]);
+  c.offers = picks.map((id) => offer(c, id, ranks)).sort((a, b) => a.rank - b.rank);
+  save.career = c;
   save.write();
-  return save.career;
+  return c;
 }
 
-// Sign for a team you have an offer from: the year starts.
+// ---------- the winter ----------
+
+// Ratings after a season: by age, a little luck, and how each did against
+// their teammate. Then who retires. Returns the changes.
+function developDrivers(c) {
+  const D = DRIVERS;
+  const s = c.season;
+  const ahead = {};
+  const races = {};
+  if (s) {
+    for (const r of s.results) {
+      for (const t of TEAMS) {
+        const pair = c.seats[t.id].filter((id) => id && id !== 'you');
+        if (pair.length < 2) continue;
+        const [a, b] = pair.map((id) => r.order.indexOf(id));
+        if (a < 0 || b < 0) continue;
+        for (const id of pair) races[id] = (races[id] || 0) + 1;
+        ahead[a < b ? pair[0] : pair[1]] = (ahead[a < b ? pair[0] : pair[1]] || 0) + 1;
+      }
+    }
+  }
+  const changes = [];
+  for (const d of Object.values(c.drivers)) {
+    if (d.retired) continue;
+    const age = ageOf(c, d);
+    const grow = D.grow.find(([upTo]) => age <= upTo)[1];
+    const share = races[d.id] ? (ahead[d.id] || 0) / races[d.id] : 0.5;
+    const before = d.skill;
+    d.skill = Math.round(Math.max(D.floor, Math.min(1, d.skill + grow + rnd(-D.noise, D.noise) + D.h2h * (share - 0.5))) * 1000) / 1000;
+    changes.push({ id: d.id, before, after: d.skill });
+  }
+  // Retirements: the oldest first, at most a couple a winter.
+  const next = yearOf(c) + 1;
+  const going = Object.values(c.drivers)
+    .filter((d) => !d.retired)
+    .map((d) => {
+      const age = next - d.born;
+      const p = age >= D.oldAge ? D.old : age >= D.fadeAge && d.skill < D.fadeBelow ? D.fade : !d.team && d.idle >= 1 && age >= 30 ? 0.6 : 0;
+      return { d, age, go: Math.random() < p };
+    })
+    .filter((x) => x.go)
+    .sort((a, b) => b.age - a.age)
+    .slice(0, D.maxRetire)
+    .map((x) => x.d.id);
+  return { changes, retiring: going };
+}
+
+const FIRST = ['Luca', 'Theo', 'Noah', 'Mateo', 'Oskar', 'Rafael', 'Kai', 'Jonas', 'Elias', 'Hugo', 'Leo', 'Nico', 'Tomás', 'Ivan', 'Ryo', 'Finn', 'Aaron', 'Milan', 'Sami', 'Diego'];
+const LAST = ['Moreau', 'Kessler', 'Varga', 'Okafor', 'Lindqvist', 'Navarro', 'Takeda', 'Brandt', 'Rossetti', 'Haldane', 'Duarte', 'Novak', 'Seppälä', 'Mercer', 'Quinn', 'Vasquez', 'Halvorsen', 'Ferreira', 'Castell', 'Yildiz'];
+const HELMETS = ['#ffd23f', '#1d4ed8', '#f4f4f4', '#e10600', '#00b5e2', '#ff87c8', '#ff6b00', '#16181c', '#7ec8ff', '#c6f000'];
+
+function rookie(c) {
+  const taken = new Set(Object.values(c.drivers).map((d) => d.code));
+  let name;
+  let code;
+  for (let k = 0; k < 40; k++) {
+    const last = pick(LAST);
+    name = `${pick(FIRST)} ${last}`;
+    const L = last.normalize('NFD').replace(/[^A-Za-z]/g, '').toUpperCase();
+    code = [L.slice(0, 3), L[0] + L.slice(2, 4), L.slice(0, 2) + L[L.length - 1]].find((x) => !taken.has(x));
+    if (code && !Object.values(c.drivers).some((d) => d.name === name)) break;
+  }
+  const id = `rookie-${Object.keys(c.drivers).length}-${code.toLowerCase()}`;
+  const d = { id, code, name, helmet: pick(HELMETS), skill: Math.round(rnd(...DRIVERS.rookie) * 1000) / 1000, born: yearOf(c) - 18 - Math.floor(Math.random() * 3), team: null, until: c.year, rookie: true };
+  c.drivers[id] = d;
+  return d;
+}
+
+// The seats move down the grid once you've signed for `teamId` (in `seat`).
+// The teams pick in order of their cars, best first. Returns the moves.
+function market(c, teamId, seat, retiring) {
+  const D = DRIVERS;
+  const Y = c.year; // the year about to start
+  const moves = [];
+  const from = {};
+  for (const t of TEAMS) for (const id of c.seats[t.id]) if (id && id !== 'you') from[id] = t.id;
+  const pool = new Set(Object.values(c.drivers).filter((d) => !d.retired && !d.team).map((d) => d.id));
+  // Retirements.
+  for (const id of retiring) {
+    const d = driver(c, id);
+    d.retired = true;
+    pool.delete(id);
+    if (d.team) {
+      const s = c.seats[d.team];
+      s[s.indexOf(id)] = null;
+      moves.push({ id, from: d.team, to: null, kind: 'retire', age: yearOf(c) - d.born });
+    }
+    d.team = null;
+  }
+  // You.
+  const old = c.team;
+  for (const s of Object.values(c.seats)) if (s.indexOf('you') >= 0) s[s.indexOf('you')] = null;
+  const out = c.seats[teamId][seat];
+  if (out && out !== 'you') {
+    pool.add(out);
+    driver(c, out).team = null;
+  }
+  c.seats[teamId][seat] = 'you';
+  if (old !== teamId) moves.push({ id: 'you', from: old || null, to: teamId, kind: 'you', replaced: out && out !== 'you' ? out : null });
+  // Everyone else, teams in order of their cars.
+  const ranks = carRanks(carsOf(c.season));
+  const order = TEAMS.map((t) => t.id).sort((a, b) => ranks[a] - ranks[b]);
+  const value = (d) => d.skill + rnd(-0.012, 0.012);
+  const expired = (id) => id && id !== 'you' && driver(c, id).until < Y;
+  const sign = (t, i, d, years) => {
+    c.seats[t][i] = d.id;
+    pool.delete(d.id);
+    const was = from[d.id] || null;
+    d.team = t;
+    d.until = Y + years - 1;
+    d.idle = 0;
+    if (d.rookie && !was && !d.raced) moves.push({ id: d.id, from: null, to: t, kind: 'rookie' });
+    else if (was !== t) moves.push({ id: d.id, from: was, to: t, kind: was ? 'move' : 'back' });
+    d.raced = true;
+  };
+  // Out of contract: most re-sign before anyone else can ask.
+  for (const t of order)
+    for (const id of c.seats[t]) if (expired(id) && Math.random() < D.loyal) driver(c, id).until = Y + Math.floor(Math.random() * 2);
+  let swaps = 0;
+  const take = (t, i, d) => {
+    if (from[d.id] && from[d.id] !== t) {
+      const s = c.seats[from[d.id]];
+      if (s.indexOf(d.id) >= 0) s[s.indexOf(d.id)] = null;
+    }
+    sign(t, i, d, d.rookie && !d.raced ? 2 : 1 + Math.floor(Math.random() * 3));
+  };
+  for (const t of order) {
+    for (let i = 0; i < 2; i++) {
+      const cur = c.seats[t][i];
+      if (cur === 'you') continue;
+      if (cur && !expired(cur)) continue;
+      // Who could take this seat: free drivers, and (a few a winter) drivers
+      // out of contract at teams with a slower car.
+      const free = [...pool].map((id) => driver(c, id)).filter((d) => d && !d.retired).sort((a, b) => value(b) - value(a));
+      const lower = order.slice(order.indexOf(t) + 1);
+      const poachable = swaps < D.swaps ? lower.flatMap((u) => c.seats[u].filter((id) => expired(id))).map((id) => driver(c, id)).sort((a, b) => value(b) - value(a)) : [];
+      const bestFree = free[0] || null;
+      const bestPoach = poachable[0] && (!bestFree || poachable[0].skill >= bestFree.skill + D.poach) ? poachable[0] : null;
+      const best = bestPoach || bestFree;
+      if (cur) {
+        const mine = driver(c, cur);
+        if (best && swaps < D.swaps && best.skill >= mine.skill + D.better) {
+          swaps++;
+          c.seats[t][i] = null;
+          mine.team = null;
+          pool.add(cur);
+          moves.push({ id: cur, from: t, to: null, kind: 'out', pending: true });
+          take(t, i, best);
+        } else mine.until = Y + Math.floor(Math.random() * 2); // stays: one or two more years
+      } else {
+        if (best === bestPoach && best) swaps++;
+        take(t, i, best || rookie(c));
+      }
+    }
+  }
+  // Drivers left without a seat (their "out" stands unless they found one).
+  const seated = new Set(Object.values(c.seats).flat());
+  const final = moves.filter((m) => !(m.kind === 'out' && seated.has(m.id)));
+  for (const d of Object.values(c.drivers)) {
+    if (d.retired || seated.has(d.id)) continue;
+    d.team = null;
+    d.idle = (d.idle || 0) + 1;
+    if (from[d.id] && !final.some((m) => m.id === d.id)) final.push({ id: d.id, from: from[d.id], to: null, kind: 'out' });
+  }
+  for (const m of final) delete m.pending;
+  return final;
+}
+
+// Sign for a team you have an offer from: the market moves and the year starts.
 export function signFor(c, teamId) {
   const o = c.offers.find((x) => x.teamId === teamId);
   if (!o) return false;
   const prevCars = carsOf(c.season);
-  if (c.season) c.year += 1;
+  const firstYear = !c.season;
+  const winter = c.winter && c.winter.pending ? c.winter : { ratings: [], retiring: [] };
+  if (!firstYear) c.year += 1;
+  const moves = market(c, teamId, o.seat, winter.retiring || []);
   c.team = teamId;
   c.seat = o.seat;
   c.offers = [];
   c.kept = null;
   c.targets = [];
-  c.season = newSeason({ laps: c.laps, difficulty: c.difficulty, arcade: c.arcade, team: teamId, seat: o.seat, prevCars });
+  c.season = newSeason({ laps: c.laps, difficulty: c.difficulty, arcade: c.arcade, team: teamId, seat: o.seat, prevCars, lineup: lineupOf(c) });
   c.season.career = true;
+  const mate = mateOf(c);
+  c.winter = { year: c.year, first: firstYear, ratings: winter.ratings || [], moves, contract: { teamId, mate: mate ? mate.id : null, expect: o.expect, rank: o.rank, stay: o.keep }, unread: true };
   save.write();
   return true;
+}
+
+export function winterRead(c) {
+  if (c.winter) c.winter.unread = false;
+  save.write();
 }
 
 // This race's target, from where your team's car stands now.
 export function raceTarget(c) {
   const rank = carRanks(carsOf(c.season))[c.team];
-  const team = teamById(c.team);
-  return { pos: expected(rank), mate: team.drivers[1 - c.seat], rank };
+  return { pos: expected(rank), mate: mateOf(c), rank };
 }
 
 // After a race (rows: the results, fastest first, as Race.buildResults):
@@ -126,7 +431,7 @@ export function raceTarget(c) {
 export function afterRace(c, rows, target) {
   const C = CAREER;
   const me = rows.findIndex((r) => r.isPlayer);
-  const mateAt = rows.findIndex((r) => r.driver === target.mate.id);
+  const mateAt = target.mate ? rows.findIndex((r) => r.driver === target.mate.id) : -1;
   const pos = me + 1;
   const dnf = !!rows[me].dnf;
   const metPos = !dnf && pos <= target.pos;
@@ -138,10 +443,10 @@ export function afterRace(c, rows, target) {
   c.rep = Math.max(0, Math.min(100, c.rep + d));
   c.targets.push({ pos, target: target.pos, metPos, beatMate });
   save.write();
-  return { pos, target: target.pos, metPos, beatMate, mate: target.mate, rep: c.rep, change: c.rep - before };
+  return { pos, dnf, target: target.pos, metPos, beatMate, mate: target.mate, rep: c.rep, change: c.rep - before };
 }
 
-// The year's over: into the history, and next year's offers.
+// The year's over: into the history, the drivers' winter, next year's offers.
 export function endOfYear(c) {
   const s = c.season;
   if (!s || !isComplete(s) || c.offers.length) return;
@@ -149,8 +454,10 @@ export function endOfYear(c) {
   const mine = teamStanding(s);
   const met = c.targets.filter((t) => t.metPos).length;
   c.history.push({ year: c.year, team: c.team, pos: me.pos, points: me.points, wins: me.wins, podiums: me.podiums, teamPos: mine.pos, met, races: c.targets.length, rep: c.rep });
+  const { changes, retiring } = developDrivers(c);
+  c.winter = { pending: true, ratings: changes, retiring };
   const keep = c.targets.length && met >= CAREER.keep * c.targets.length ? c.team : null;
   c.kept = !!keep;
-  c.offers = makeOffers(c.rep, carRanks(carsOf(s)), keep);
+  c.offers = makeOffers(c, c.rep, carRanks(carsOf(s)), keep);
   save.write();
 }

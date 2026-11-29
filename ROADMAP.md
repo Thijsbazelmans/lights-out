@@ -70,6 +70,11 @@ You start as a newcomer with offers from the back of the grid (two or three team
 - **The full calendar** of 25 rounds per season (shorter seasons could come later as an option).
 - Your car follows your team's ratings (step 4), so moving to a top team is a real upgrade you can feel.
 
+**5b: the drivers and the paper** · built (build 43, on the preview)
+- Every driver has a rating out of 100, an age and a contract. Each winter young drivers improve, older ones fade, beating your teammate helps, and a few retire.
+- When you sign somewhere the seats move down the grid: the driver you replace looks for a seat, a team with a driver out of contract may sign someone better, rookies fill what's left (about three moves a winter).
+- After every race a page of *The Pit Wall* and your team's debrief tell the story; the winter edition shows how the seats moved.
+
 ## Step 6: running the team, inside the career (M)
 
 Rather than a separate team-principal mode where you don't drive, I'd add the management to the career. The fun of this game is driving; watching the AI race is what the menus already show.

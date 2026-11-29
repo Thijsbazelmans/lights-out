@@ -1,11 +1,12 @@
-// Menu screens, built as HTML over the canvas. The live race keeps running
-// behind the title and circuit screens.
+// Menu screens, built as HTML over the canvas: paper sheets beside the live
+// race (framed like a figure, #live-frame), whole pages for the circuit plate
+// and the career's paper, cards for pause and results.
 
 import { TRACKS } from './data/tracks.js';
 import { TEAMS, carScore, teamById } from './data/teams.js';
-import { CAREER, currentCareer, raceTarget } from './career.js';
+import { CAREER, currentCareer, raceTarget, rating } from './career.js';
 import { drawF1 } from './car.js';
-import { drawTrackThumb } from './track.js';
+import { duelSVG, plateData, plateSVG, thumbSVG } from './plate.js';
 import { save } from './storage.js';
 import { POINTS, ROUNDS, constructorStandings, currentSeason, hasOutdatedSeason, isComplete, lastRound, nextTrack, playerStanding, standings, teamStanding } from './season.js';
 import { followRows, formatGap, formatTime } from './util.js';
@@ -23,24 +24,27 @@ export function createUI(root, h) {
   let resetArmed = 0;
 
   root.innerHTML = `
+  <div class="live-frame" id="live-frame" aria-hidden="true" hidden><span class="live-tag">Live</span><p class="live-cap"><span id="live-cap"></span><span id="live-next"></span></p></div>
+
   <section class="screen rail" data-screen="title" hidden>
     <div class="sheet">
-      <header class="brand">
-        <div class="gantry" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        <h1 class="logo"><span>Lights</span><span>Out</span></h1>
-        <p class="tag">Top-down arcade Formula racing</p>
+      <header class="titleblock">
+        <div class="tb-main">
+          <h1 class="logo">Lights Out</h1>
+          <p class="tag">The arcade grand prix</p>
+        </div>
+        <div class="tb-side">
+          <div class="gantry" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <span class="tb-build">Build ${esc(h.build || '')}</span>
+        </div>
       </header>
-      <nav class="menu">
-        <button class="btn primary" id="btn-race" data-act="mode" data-mode="race" data-primary>
-          <span>Race</span><small>vs 21 rivals</small>
-        </button>
-        <button class="btn" id="btn-season" data-act="season"><span>Season</span><small id="season-label"></small></button>
-        <button class="btn" id="btn-career" data-act="career"><span>Career</span><small id="career-label"></small></button>
-        <button class="btn" id="btn-trial" data-act="mode" data-mode="trial">
-          <span>Time trial</span><small>race your own ghost</small>
-        </button>
-        <button class="btn" id="btn-team" data-act="team"><span>Team</span><small id="team-label"></small></button>
-        <button class="btn" id="btn-settings" data-act="settings"><span>Settings</span><small></small></button>
+      <nav class="contents" aria-label="Menu">
+        <button class="row primary" id="btn-race" data-act="mode" data-mode="race" data-primary><i>01</i><span>Race</span><b aria-hidden="true"></b><small>vs 21 rivals</small></button>
+        <button class="row" id="btn-season" data-act="season"><i>02</i><span>Season</span><b aria-hidden="true"></b><small id="season-label"></small></button>
+        <button class="row" id="btn-career" data-act="career"><i>03</i><span>Career</span><b aria-hidden="true"></b><small id="career-label"></small></button>
+        <button class="row" id="btn-trial" data-act="mode" data-mode="trial"><i>04</i><span>Time trial</span><b aria-hidden="true"></b><small>race your own ghost</small></button>
+        <button class="row" id="btn-team" data-act="team"><i>05</i><span>Team</span><b aria-hidden="true"></b><small id="team-label"></small></button>
+        <button class="row" id="btn-settings" data-act="settings"><i>06</i><span>Settings</span><b aria-hidden="true"></b><small id="settings-label"></small></button>
       </nav>
       <dl class="stats" id="stats"></dl>
       <section class="howto">
@@ -50,90 +54,87 @@ export function createUI(root, h) {
         <p><b>Corners:</b> a call tells you what's coming (LEFT, HARD RIGHT, HAIRPIN, CHICANE) and flashes BRAKE! where you need to; 3-2-1 boards count down to every big stop, brake at the red <b>1</b>. Long bends are flat out, quicker ones need a lift off the gas. The yellow-and-black kerbs in a chicane are solid: go round them, not over them.</p>
         <p><b>Launch:</b> wait for the five red lights to go out, then hit the gas. Hold it too early and you'll spin the wheels.</p>
         <p><b>Tyres &amp; damage:</b> your tyres wear a little every lap, faster when you drift and much faster off the road; hits with walls and cars damage the car. Both cost top speed, so look after them: TYRES and CAR next to your speed show how you're doing.</p>
-        <p><b>Qualifying:</b> in a season, every round starts with qualifying. You leave your garage for an out-lap, then one flying lap; the board shows everyone's times and where your lap would put you. That lap sets your place on the grid.</p>
+        <p><b>Qualifying:</b> every race weekend starts with it. You leave your garage for an out-lap, then one flying lap; the board shows everyone's times and where your lap would put you. That lap sets your place on the grid.</p>
         <p><b>Slipstream:</b> on a straight at speed, tuck in right behind a car. After a moment <b>SLIPSTREAM!</b> shows up under your car and you get extra pull and top speed, so you can pull out and pass.</p>
       </section>
     </div>
   </section>
 
-  <section class="screen rail" data-screen="setup" hidden>
-    <div class="sheet">
-      <header class="sheet-head">
-        <button class="back" data-act="back" aria-label="Back to menu">‹</button>
-        <h2 id="setup-title">Race</h2>
-      </header>
-      <div class="track-pick">
-        <span class="label">Circuit</span>
-        <div class="pick-row">
-          <button class="step" data-act="track-prev" aria-label="Previous circuit">‹</button>
-          <select id="track-select" aria-label="Circuit"></select>
-          <button class="step" data-act="track-next" aria-label="Next circuit">›</button>
-        </div>
-        <div class="track-card" id="track-card">
-          <canvas class="thumb" width="120" height="84" aria-hidden="true"></canvas>
-          <span class="tinfo">
-            <b id="tc-name"></b>
-            <span class="blurb" id="tc-gp"></span>
-            <span class="meta" id="tc-meta"></span>
-          </span>
-        </div>
+  <section class="screen page" data-screen="setup" hidden>
+    <div class="page-grid">
+      <div class="plate-col">
+        <header class="plate-head">
+          <button class="sq" data-act="back" aria-label="Back to menu">‹</button>
+          <div class="ph-title">
+            <span class="label" id="setup-title">Race</span>
+            <label class="ph-name"><b id="tc-name"></b><span class="caret" aria-hidden="true">▼</span><select id="track-select" aria-label="Circuit"></select></label>
+            <span class="ph-sub" id="tc-gp"></span>
+          </div>
+          <button class="sq" data-act="track-prev" aria-label="Previous circuit">‹</button>
+          <button class="sq" data-act="track-next" aria-label="Next circuit">›</button>
+        </header>
+        <div class="datastrip" id="tc-data"></div>
+        <div class="plate" id="tc-plate"></div>
       </div>
-      <div class="opts" id="race-opts">
-        <div class="opt">
-          <span class="label">Laps</span>
-          <div class="seg" data-setting="laps">
-            <button data-val="5">5</button><button data-val="8">8</button><button data-val="12">12</button>
+      <div class="form-col">
+        <div class="form-head"><b>Entry form</b><span class="label" id="setup-team"></span></div>
+        <div class="opts" id="race-opts">
+          <div class="opt">
+            <span class="label">Laps</span>
+            <div class="seg" data-setting="laps">
+              <button data-val="5">5</button><button data-val="8">8</button><button data-val="12">12</button>
+            </div>
+          </div>
+          <div class="opt">
+            <span class="label">Rivals</span>
+            <div class="seg" data-setting="difficulty">
+              <button data-val="easy">Easy</button><button data-val="normal">Normal</button><button data-val="hard">Hard</button>
+            </div>
+          </div>
+          <div class="opt">
+            <span class="label">Arcade</span>
+            <div class="seg" data-setting="arcade"><button data-val="true">On</button><button data-val="false">Off</button></div>
+            <p class="hint">Off: no drifting, longer braking, a smaller start boost. Its own lap records.</p>
+          </div>
+          <div class="opt">
+            <span class="label">Qualifying</span>
+            <div class="seg" data-setting="quali"><button data-val="true">On</button><button data-val="false">Off</button></div>
+            <p class="hint">On: an out-lap and one flying lap set your place on the grid. Off: you start in the middle.</p>
           </div>
         </div>
-        <div class="opt">
-          <span class="label">Rivals</span>
-          <div class="seg" data-setting="difficulty">
-            <button data-val="easy">Easy</button><button data-val="normal">Normal</button><button data-val="hard">Hard</button>
+        <div class="opts" id="trial-opts" hidden>
+          <div class="opt">
+            <span class="label">Arcade</span>
+            <div class="seg" data-setting="arcade"><button data-val="true">On</button><button data-val="false">Off</button></div>
+            <p class="hint">Off: no drifting, longer braking, a smaller start boost. Its own lap records.</p>
+          </div>
+          <div class="opt" id="vs-opt" hidden>
+            <span class="label">Race against</span>
+            <div class="seg" id="vs-seg"><button data-vs="own">Your best</button><button data-vs="them"></button></div>
+            <p class="hint" id="vs-hint"></p>
           </div>
         </div>
-        <div class="opt">
-          <span class="label">Arcade</span>
-          <div class="seg" data-setting="arcade"><button data-val="true">On</button><button data-val="false">Off</button></div>
-          <p class="hint">Off: no drifting, longer braking, a smaller start boost. Its own lap records.</p>
-        </div>
-        <div class="opt">
-          <span class="label">Qualifying</span>
-          <div class="seg" data-setting="quali"><button data-val="true">On</button><button data-val="false">Off</button></div>
-          <p class="hint">On: an out-lap and one flying lap set your place on the grid. Off: you start in the middle.</p>
-        </div>
-      </div>
-      <div class="opts" id="trial-opts" hidden>
-        <div class="opt">
-          <span class="label">Arcade</span>
-          <div class="seg" data-setting="arcade"><button data-val="true">On</button><button data-val="false">Off</button></div>
-          <p class="hint">Off: no drifting, longer braking, a smaller start boost. Its own lap records.</p>
-        </div>
-        <div class="opt" id="vs-opt" hidden>
-          <span class="label">Race against</span>
-          <div class="seg" id="vs-seg"><button data-vs="own">Your best</button><button data-vs="them"></button></div>
-          <p class="hint" id="vs-hint"></p>
-        </div>
-      </div>
-      <button class="btn primary go" id="btn-start" data-act="start" data-primary><span>Start</span><small class="kbd">Enter</small></button>
-      <div class="opts challenge-box" id="challenge-box" hidden>
-        <div class="opt">
-          <span class="label">Challenge someone</span>
-          <div class="field-row" id="name-row">
-            <input class="field" id="name-input" type="text" maxlength="16" placeholder="Your name" autocomplete="nickname" enterkeyhint="done" aria-label="Your name">
-            <button class="btn small" data-act="name-save"><span>Save</span></button>
+        <button class="btn primary go" id="btn-start" data-act="start" data-primary><span>Start</span><small class="kbd">Enter</small></button>
+        <div class="opts challenge-box" id="challenge-box" hidden>
+          <div class="opt">
+            <span class="label">Challenge someone</span>
+            <div class="field-row" id="name-row">
+              <input class="field" id="name-input" type="text" maxlength="16" placeholder="Your name" autocomplete="nickname" enterkeyhint="done" aria-label="Your name">
+              <button class="btn small" data-act="name-save"><span>Save</span></button>
+            </div>
+            <button class="btn" data-act="send" data-send><span>Send your lap</span><small></small></button>
+            <p class="hint">They get a link, race your lap as a ghost and can send theirs back.</p>
+            <div class="field-row" data-link-row hidden><input class="field" type="text" readonly aria-label="Challenge link"></div>
           </div>
-          <button class="btn" data-act="send" data-send><span>Send your lap</span><small></small></button>
-          <p class="hint">They get a link, race your lap as a ghost and can send theirs back.</p>
-          <div class="field-row" data-link-row hidden><input class="field" type="text" readonly aria-label="Challenge link"></div>
-        </div>
-        <div class="opt">
-          <button class="btn" data-act="paste"><span>Paste a challenge</span><small>from a link</small></button>
-          <div class="field-row" id="paste-row" hidden>
-            <input class="field" id="paste-input" type="text" placeholder="Paste the link here" autocomplete="off" enterkeyhint="go" aria-label="Challenge link">
-            <button class="btn small" data-act="paste-go"><span>Open</span></button>
+          <div class="opt">
+            <button class="btn" data-act="paste"><span>Paste a challenge</span><small>from a link</small></button>
+            <div class="field-row" id="paste-row" hidden>
+              <input class="field" id="paste-input" type="text" placeholder="Paste the link here" autocomplete="off" enterkeyhint="go" aria-label="Challenge link">
+              <button class="btn small" data-act="paste-go"><span>Open</span></button>
+            </div>
           </div>
+          <p class="hint note" id="challenge-note" aria-live="polite"></p>
         </div>
-        <p class="hint note" id="challenge-note" aria-live="polite"></p>
       </div>
     </div>
   </section>
@@ -255,16 +256,26 @@ export function createUI(root, h) {
   </section>
 
   <section class="screen center" data-screen="results" hidden>
-    <div class="modal results" id="results"></div>
+    <div class="modal results tsheet" id="results"></div>
+  </section>
+
+  <section class="screen page" data-screen="report" hidden>
+    <div class="report" id="report"></div>
   </section>`;
 
   const $ = (sel) => root.querySelector(sel);
   const screens = {};
   root.querySelectorAll('[data-screen]').forEach((el) => (screens[el.dataset.screen] = el));
 
+  // Screens that sit beside the live race (it shows in the frame); the
+  // pages cover it (main.js then doesn't draw it).
+  const RAIL = new Set(['title', 'settings', 'team', 'season', 'career']);
+  const PAGES = new Set(['setup', 'report']);
+
   function show(name) {
     current = name;
     for (const [k, el] of Object.entries(screens)) el.hidden = k !== name;
+    $('#live-frame').hidden = !RAIL.has(name);
     if (name === 'title') refreshTitle();
     if (name === 'settings' || name === 'setup') refreshSegs();
     if (name === 'settings') $('#settings-name').value = save.settings.name || '';
@@ -275,6 +286,15 @@ export function createUI(root, h) {
   function hideAll() {
     current = null;
     for (const el of Object.values(screens)) el.hidden = true;
+    $('#live-frame').hidden = true;
+  }
+
+  // Under the frame: what the live race is ("Fig. 1 — Monza · LEC leads").
+  function setLiveCaption(text, next = '') {
+    const cap = $('#live-cap');
+    if (cap.textContent !== text) cap.textContent = text;
+    const nx = $('#live-next');
+    if (nx.textContent !== next) nx.textContent = next;
   }
 
   function refreshTitle() {
@@ -294,11 +314,12 @@ export function createUI(root, h) {
     const ss = currentSeason();
     $('#season-label').textContent = !ss ? `${ROUNDS} rounds` : isComplete(ss) ? 'season complete' : `round ${ss.round + 1} of ${ROUNDS}`;
     const cc = currentCareer();
-    $('#career-label').textContent = !cc ? 'start at the back of the grid' : cc.offers.length ? (cc.season ? `year ${cc.year} done · offers waiting` : 'offers waiting') : `year ${cc.year} · ${teamById(cc.team).name}`;
+    $('#career-label').textContent = !cc ? 'start at the back' : cc.offers.length ? (cc.season ? `year ${cc.year} done · offers waiting` : 'offers waiting') : `year ${cc.year} · ${teamById(cc.team).name}`;
+    $('#settings-label').textContent = save.settings.sound === false ? 'sound off' : save.settings.music === false ? 'music off' : 'sound on';
     const team = save.settings.team ? teamById(save.settings.team) : null;
     const mate = team ? team.drivers[save.settings.seat === 0 ? 1 : 0] : null;
     $('#team-label').innerHTML = team
-      ? `<i class="dot" style="background:${team.livery.color}"></i>${esc(team.name)}, with ${esc(mate.name.split(' ').slice(-1)[0])}`
+      ? `<i class="dot" style="background:${team.livery.color}"></i>${esc(team.name)} · ${esc(mate.code)}`
       : 'pick one';
     const anyPB = TRACKS.map((t) => save.peekLap(t.id, save.settings.arcade !== false)).filter((r) => r && r.bestLap);
     const fresh = TRACKS.map((t) => save.challenge(t.id)).filter((c) => c && !c.raced).sort((a, b) => b.received - a.received)[0];
@@ -316,25 +337,17 @@ export function createUI(root, h) {
     });
   }
 
-  function trackMeta(def) {
-    const r = save.peek(def.id);
-    const lap = save.peekLap(def.id, save.settings.arcade !== false);
-    const bits = [`${def.country} · ${def.lengthKm.toFixed(2)} km`];
-    if (lap && lap.bestLap) bits.push(`<span class="pb">PB ${formatTime(lap.bestLap)}</span>`);
-    if (r && r.bestPos) bits.push(`best P${r.bestPos}`);
-    return bits.join(' · ');
-  }
-
   function openSetup(mode) {
     setupMode = mode;
-    $('#setup-title').textContent = mode === 'race' ? 'Race' : 'Time trial';
     $('#race-opts').hidden = mode !== 'race';
     $('#trial-opts').hidden = mode !== 'trial';
     $('#challenge-box').hidden = mode !== 'trial';
     $('#paste-row').hidden = true;
     note('#challenge-note', '');
+    const team = save.settings.team ? teamById(save.settings.team) : null;
+    $('#setup-team').textContent = mode === 'trial' ? 'standard car' : team ? team.name : '';
     // One dropdown in calendar order (on a phone it opens the system picker),
-    // with the chosen circuit shown underneath.
+    // lying over the circuit's name.
     const sel = $('#track-select');
     sel.innerHTML = TRACKS.map((def, i) => {
       const place = def.name === def.country ? def.name : `${def.name} · ${def.country}`;
@@ -344,12 +357,37 @@ export function createUI(root, h) {
     selectTrack(selected);
   }
 
+  // The braking and lifting corners beside the plate: number and the slowest
+  // speed through it on the racing line.
+  function cornerLegend(p) {
+    const rows = p.corners.filter((c) => c.kind !== 'flat');
+    if (!rows.length) return '';
+    const slowest = Math.min(...rows.map((c) => c.kmh));
+    const list = rows
+      .slice(0, 12)
+      .map((c) => `<tr><td>${c.n}</td><td>${c.kind}</td><td class="${c.kmh === slowest ? 'slow' : ''}">${c.kmh}</td></tr>`)
+      .join('');
+    return `<div class="legend"><span class="label">Corners · km/h</span><table>${list}</table></div>`;
+  }
+
+  // The circuit plate: name, data strip, the drawing with its corners.
   function showTrackCard(def) {
+    const i = TRACKS.findIndex((t) => t.id === def.id);
+    $('#setup-title').textContent = `${setupMode === 'race' ? 'Race' : 'Time trial'} · circuit ${i + 1} of ${TRACKS.length}`;
     $('#tc-name').textContent = def.name;
-    $('#tc-gp').textContent = def.gp || def.blurb || '';
-    $('#tc-meta').innerHTML = trackMeta(def);
-    // The thumbnail needs the card laid out; draw it once the screen shows.
-    requestAnimationFrame(() => drawTrackThumb($('#track-card canvas'), def));
+    $('#tc-gp').textContent = `${def.gp || ''}${def.country && def.country !== def.name ? ` · ${def.country}` : ''}`;
+    const p = plateData(def.id);
+    const lap = save.peekLap(def.id, save.settings.arcade !== false);
+    const r = save.peek(def.id);
+    const cell = (label, value, cls = '') => `<div><span class="label">${label}</span><b class="${cls}">${value}</b></div>`;
+    $('#tc-data').innerHTML = [
+      cell('Length', `${def.lengthKm.toFixed(2)} km`),
+      cell('Corners', p ? p.turns : '–'),
+      cell('Flat out', p ? `${p.flat}% of a lap` : '–'),
+      cell(`Your best${save.settings.arcade === false ? ' · off' : ''}`, lap && lap.bestLap ? formatTime(lap.bestLap) : '–:––.–––', lap && lap.bestLap ? 'pb' : ''),
+      setupMode === 'trial' ? cell('Ghost', lap && lap.ghost ? 'saved' : 'none yet') : cell('Best finish', r && r.bestPos ? `P${r.bestPos}` : '–'),
+    ].join('');
+    $('#tc-plate').innerHTML = p ? `${plateSVG(def.id, { title: def.name })}${cornerLegend(p)}` : '';
   }
 
   // ---------- season ----------
@@ -466,7 +504,7 @@ export function createUI(root, h) {
       <span class="eyebrow">${after}</span>
       <div class="seg" id="standings-tab">
         <button data-tab="drivers" class="${standingsTab === 'drivers' ? 'on' : ''}">Drivers</button>
-        <button data-tab="teams" class="${standingsTab === 'teams' ? 'on' : ''}">Constructors</button>
+        <button data-tab="teams" class="${standingsTab === 'teams' ? 'on' : ''}">Teams</button>
         <button data-tab="races" class="${standingsTab === 'races' ? 'on' : ''}">Races</button>
         ${s.dev ? `<button data-tab="cars" class="${standingsTab === 'cars' ? 'on' : ''}">Cars</button>` : ''}
       </div>
@@ -529,7 +567,7 @@ export function createUI(root, h) {
       const wk = h.weekend();
       body.innerHTML = `
         <div class="season-next">
-          <canvas class="thumb" aria-hidden="true"></canvas>
+          <div class="thumb">${thumbSVG(next.id)}</div>
           <div class="tinfo">
             <span class="eyebrow">Round ${s.round + 1} of ${ROUNDS}</span>
             <b>${esc(next.gp)}</b>
@@ -548,7 +586,6 @@ export function createUI(root, h) {
         }
         ${standingsBlock(s)}
         <button class="btn danger" id="btn-abandon" data-act="season-abandon"><span>Abandon season</span><small>can't be undone</small></button>`;
-      requestAnimationFrame(() => drawTrackThumb(body.querySelector('canvas'), next));
     }
     show('season');
   }
@@ -579,6 +616,11 @@ export function createUI(root, h) {
 
   function openCareer() {
     const c = currentCareer();
+    // Just signed (and the page was closed before it was read): the winter paper first.
+    if (c && c.winter && c.winter.unread && !c.offers.length) {
+      h.onWinterShow();
+      return;
+    }
     const body = $('#career-body');
     if (!c) {
       body.innerHTML = `
@@ -609,7 +651,7 @@ export function createUI(root, h) {
         .map((o) => {
           const t = teamById(o.teamId);
           const car = c.season && c.season.dev ? c.season.dev.teams[o.teamId].car : t.car;
-          return `<button class="btn offer" data-act="career-sign" data-team="${o.teamId}"><span><i class="dot" style="background:${t.livery.color}"></i>${esc(t.name)}${o.keep ? ' · stay' : ''}</span><small>car ${o.rank} of ${TEAMS.length} · teammate ${esc(o.mate)} · they expect about P${o.expect}</small>${carBars(car)}</button>`;
+          return `<button class="btn offer" data-act="career-sign" data-team="${o.teamId}"><span><i class="dot" style="background:${t.livery.color}"></i>${esc(t.name)}${o.keep ? ' · stay' : ''}</span><small>car ${o.rank} of ${TEAMS.length} · teammate ${esc(o.mate)}${o.mateId && c.drivers ? ` (${rating(c.drivers[o.mateId])})` : ''} · they expect about P${o.expect}</small>${carBars(car)}</button>`;
         })
         .join('');
       body.innerHTML = `${intro}<span class="eyebrow">Offers for year ${last ? c.year + 1 : 1}</span><div class="menu offers">${offers}</div>${careerHistory(c)}${retireButton()}`;
@@ -625,14 +667,14 @@ export function createUI(root, h) {
       body.innerHTML = `
         <span class="eyebrow">Year ${c.year} · ${esc(team.name)} · reputation ${c.rep}/100</span>
         <div class="season-next">
-          <canvas class="thumb" aria-hidden="true"></canvas>
+          <div class="thumb">${thumbSVG(next.id)}</div>
           <div class="tinfo">
             <span class="eyebrow">Round ${s.round + 1} of ${ROUNDS}</span>
             <b>${esc(next.gp)}</b>
             <span class="meta">${esc(next.name)}${next.country !== next.name ? ` · ${esc(next.country)}` : ''} · ${s.laps} laps</span>
           </div>
         </div>
-        <p class="hint news-line">Team target: P${tgt.pos} or better, and beat ${esc(tgt.mate.name)}.</p>
+        <p class="hint news-line">Team target: P${tgt.pos} or better, and beat ${esc(tgt.mate.name)} (rated ${rating(tgt.mate)}).</p>
         ${
           wk && wk.grid
             ? `<button class="btn primary" data-act="career-race" data-primary><span>Race round ${s.round + 1}</span><small>you start P${wk.pos}</small></button>`
@@ -642,7 +684,6 @@ export function createUI(root, h) {
         ${standingsBlock(s)}
         ${careerHistory(c)}
         ${retireButton()}`;
-      requestAnimationFrame(() => drawTrackThumb(body.querySelector('canvas'), next));
     }
     show('career');
   }
@@ -887,7 +928,7 @@ export function createUI(root, h) {
     const place = def.name === def.country ? def.name : `${def.name} · ${def.country}`;
     box.innerHTML = `
       <div class="res-head">
-        <canvas class="thumb" aria-hidden="true"></canvas>
+        <div class="thumb">${thumbSVG(def.id)}</div>
         <div>
           <span class="eyebrow">Time trial challenge</span>
           <h2>${esc(c.name)} challenges you</h2>
@@ -915,7 +956,6 @@ export function createUI(root, h) {
       </div>
       <p class="hint note" id="challenge-copy-note" aria-live="polite"></p>`;
     show('challenge');
-    requestAnimationFrame(() => drawTrackThumb(box.querySelector('canvas'), def));
   }
 
   // Pause menu in a time trial: send your best lap here.
@@ -932,103 +972,244 @@ export function createUI(root, h) {
     selectTrack(TRACKS[(i + by + TRACKS.length) % TRACKS.length].id);
   }
 
-  function seasonBlock(sb) {
+  // The championship after a race, in two lines.
+  function seasonCard(sb) {
     const moved = sb.posBefore == null ? 0 : sb.posBefore - sb.pos;
-    const arrow = moved > 0 ? `<span class="up">▲${moved}</span>` : moved < 0 ? `<span class="down">▼${-moved}</span>` : '';
-    return `<div class="season-block">
-      <div class="sb-head">
-        <span class="eyebrow">Championship after the ${esc(sb.gp)} · round ${sb.round} of ${sb.total}</span>
-        <b>Drivers P${sb.pos} ${arrow} · ${sb.points} pts <span class="gain">+${sb.gained}</span></b>
-        <span class="meta">Constructors: ${esc(sb.teamName)} P${sb.teamPos} · ${sb.teamPoints} pts</span>
-      </div>
-      ${standingsTable(sb.table, 5)}
+    const arrow = moved > 0 ? ` <span class="up">▲${moved}</span>` : moved < 0 ? ` <span class="down">▼${-moved}</span>` : '';
+    return `<div class="card">
+      <span class="label">Championship · round ${sb.round} of ${sb.total}</span>
+      <dl class="kv">
+        <dt>Drivers</dt><dd>P${sb.pos}${arrow} · ${sb.points} pts <span class="gain">+${sb.gained}</span></dd>
+        <dt>Teams</dt><dd>${esc(sb.teamName)} P${sb.teamPos} · ${sb.teamPoints}</dd>
+      </dl>
     </div>`;
   }
+
+  // The career's verdict on this race: the team's targets and your reputation.
+  function careerCard(t) {
+    return `<div class="card dashed">
+      <span class="label">Team target</span>
+      <p class="memo"><span class="${t.metPos ? 'ok' : 'no'}">${t.metPos ? '✓' : '✗'}</span> P${t.target} or better · ${t.dnf ? 'out' : `P${t.pos}`}<br><span class="${t.beatMate ? 'ok' : 'no'}">${t.beatMate ? '✓' : '✗'}</span> Beat ${esc(t.mate.code)}</p>
+      <span class="stamp ${t.change >= 0 ? 'green' : ''}" style="align-self:flex-end">${t.change >= 0 ? '+' : '−'}${Math.abs(t.change)} rep</span>
+    </div>`;
+  }
+
+  let lastReport = null; // the career's paper for the race just shown
 
   function showResults(res, info) {
     const pos = res.playerPos;
     const out = res.playerDnf;
-    const head = out ? 'Out of the race' : HEADLINES[pos] || 'Tough day';
     const best = res.fastest;
+    const points = !!info.season;
     const rows = res.rows
       .map((r, i) => {
-        const gap = r.dnf ? 'DNF' : i === 0 ? formatTime(r.time) : (r.finished ? '' : '≈ ') + formatGap(r.time - res.rows[0].time);
+        const gap = r.dnf ? `DNF${r.why === 'engine' ? ' · engine' : ''}` : i === 0 ? formatTime(r.time) : (r.finished ? '' : '≈ ') + formatGap(r.time - res.rows[0].time);
         const fast = best && best.code === r.code;
-        return `<tr class="${r.isPlayer ? 'me' : ''}">
-          <td class="num">${i + 1}</td>
+        const team = teamById(r.team);
+        return `<tr class="${r.isPlayer ? 'me' : r.team === info.teamId ? 'mate' : ''}">
+          <td>${r.dnf ? '–' : i + 1}</td>
           <td><span class="swatch" style="background:${r.livery.color}"></span>${esc(r.code)} <span class="nm">${esc(r.isPlayer ? 'You' : r.name)}</span></td>
-          <td class="num">${gap}</td>
-          <td class="num ${fast ? 'purple' : ''}">${formatTime(r.best)}</td>
+          <td class="tm">${esc(team ? team.name : '')}</td>
+          <td class="r">${gap}</td>
+          <td class="r ${fast ? 'purple' : ''}">${formatTime(r.best)}</td>
+          <td class="r">${r.stops != null ? r.stops : ''}</td>
+          ${points ? `<td class="r">${!r.dnf && POINTS[i] ? POINTS[i] : ''}</td>` : ''}
         </tr>`;
       })
       .join('');
     const chips = info.chips.map((c) => `<li class="${c.kind}">${esc(c.text)}</li>`).join('');
+    const ev = info.event;
+    const moved = info.grid && !out ? info.grid - pos : 0;
+    const stops = res.playerStops.length ? res.playerStops.map((t) => `${t.toFixed(1)} s`).join(', ') : '–';
+    lastReport = info.report || null;
     $('#results').innerHTML = `
-      <div class="res-head">
-        <div class="res-pos pos-${out ? 4 : Math.min(pos, 4)}">${out ? 'DNF' : `P${pos}`}</div>
+      <header class="ts-head">
         <div>
-          ${info.event ? `<span class="eyebrow">${info.event.round ? `Round ${info.event.round} of ${info.event.rounds} · ` : ''}${esc(info.event.gp)}</span>` : ''}
-          <h2>${head}</h2>
-          <p>${esc(info.trackName)}${info.event && info.event.country !== info.trackName ? ` · ${esc(info.event.country)}` : ''} · ${res.laps} laps${out ? ' · retired' : ` · ${formatTime(res.playerTime)}`}</p>
+          <span class="eyebrow">${ev ? `${ev.round ? `Round ${ev.round} of ${ev.rounds} · ` : ''}${esc(ev.gp)} · ` : ''}${esc(info.trackName)}</span>
+          <h2>Race classification</h2>
         </div>
-      </div>
-      <div class="table-wrap">
-        <table class="res-table">
-          <thead><tr><th>Pos</th><th>Driver</th><th>Time</th><th>Best lap</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-      ${chips ? `<ul class="chips">${chips}</ul>` : ''}
-      ${info.season ? seasonBlock(info.season) : ''}
-      <div class="menu">
-        ${
-          info.season
-            ? `<button class="btn primary" data-act="season-continue" data-primary><span>${info.season.career ? (info.season.complete ? 'End of the year' : 'Continue career') : info.season.complete ? 'Final standings' : 'Continue season'}</span><small class="kbd">Enter</small></button>`
-            : `<button class="btn primary" data-act="again" data-primary><span>Race again</span><small class="kbd">Enter</small></button>
-               <button class="btn" data-act="tracks"><span>Change circuit</span><small></small></button>`
-        }
-        <button class="btn" data-act="quit"><span>Menu</span><small></small></button>
+        <span class="ts-meta">${esc(info.meta || `${res.laps} laps`)}</span>
+      </header>
+      <div class="ts-body">
+        <div class="ts-table">
+          <table class="res-table sheet-table">
+            <thead><tr><th>Pos</th><th>Driver</th><th>Team</th><th class="r">Time / gap</th><th class="r">Best lap</th><th class="r">Stops</th>${points ? '<th class="r">Pts</th>' : ''}</tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <aside class="ts-side">
+          <div class="card">
+            <span class="label">Your race</span>
+            <div class="bigpos"><b>${out ? 'DNF' : `P${pos}`}</b><span>${out ? 'retired' : info.grid ? `from P${info.grid}${moved ? ` · ${moved > 0 ? '+' : '−'}${Math.abs(moved)}` : ''}` : formatTime(res.playerTime)}</span></div>
+            <dl class="kv">
+              <dt>Best lap</dt><dd class="${best && best.isPlayer ? 'purple' : ''}">${formatTime(res.playerBest)}</dd>
+              <dt>Pit stop</dt><dd>${stops}</dd>
+              ${info.season ? `<dt>Points</dt><dd>+${info.season.gained}</dd>` : ''}
+            </dl>
+          </div>
+          ${info.career ? careerCard(info.career) : ''}
+          ${info.season ? seasonCard(info.season) : ''}
+          ${chips ? `<ul class="chips">${chips}</ul>` : ''}
+          <div class="menu">
+            ${
+              info.season
+                ? info.season.career && lastReport
+                  ? '<button class="btn primary" data-act="report" data-primary><span>Team debrief</span><small class="kbd">Enter</small></button>'
+                  : `<button class="btn primary" data-act="season-continue" data-primary><span>${info.season.career ? (info.season.complete ? 'End of the year' : 'Continue career') : info.season.complete ? 'Final standings' : 'Continue season'}</span><small class="kbd">Enter</small></button>`
+                : `<button class="btn primary" data-act="again" data-primary><span>Race again</span><small class="kbd">Enter</small></button>
+                   <button class="btn" data-act="tracks"><span>Change circuit</span><small></small></button>`
+            }
+            <button class="btn" data-act="quit"><span>Menu</span><small></small></button>
+          </div>
+        </aside>
       </div>`;
     show('results');
   }
 
   function showQuali(res, info) {
     const pos = res.playerPos;
-    const head = pos === 1 ? 'Pole position!' : pos === 2 ? 'Front row!' : pos <= 10 ? 'Top ten' : `Qualified P${pos}`;
     const pole = res.rows[0].time;
     const rows = res.rows
       .map((r, i) => {
         const time = r.time == null ? 'no time' : i === 0 ? formatTime(r.time) : formatGap(r.time - pole);
-        return `<tr class="${r.isPlayer ? 'me' : ''}">
-          <td class="num">${i + 1}</td>
+        const team = teamById(r.team);
+        return `<tr class="${r.isPlayer ? 'me' : r.team === info.teamId ? 'mate' : ''}">
+          <td>${i + 1}</td>
           <td><span class="swatch" style="background:${r.livery.color}"></span>${esc(r.code)} <span class="nm">${esc(r.isPlayer ? 'You' : r.name)}</span></td>
-          <td class="num ${i === 0 ? 'purple' : ''}">${time}</td>
+          <td class="tm">${esc(team ? team.name : '')}</td>
+          <td class="r ${i === 0 ? 'purple' : ''}">${time}</td>
         </tr>`;
       })
       .join('');
-    const gap = pos === 1 ? (res.rows[1] && res.rows[1].time != null ? `${(res.rows[1].time - res.playerTime).toFixed(3)}s clear` : '') : `${formatGap(res.playerTime - pole)} to pole`;
+    const gap = pos === 1 ? (res.rows[1] && res.rows[1].time != null ? `${(res.rows[1].time - res.playerTime).toFixed(3)} s clear` : 'pole') : `${formatGap(res.playerTime - pole)} to pole`;
     const chips = info.chips.map((c) => `<li class="${c.kind}">${esc(c.text)}</li>`).join('');
+    const ev = info.event;
     $('#results').innerHTML = `
-      <div class="res-head">
-        <div class="res-pos pos-${Math.min(pos, 4)}">P${pos}</div>
+      <header class="ts-head">
         <div>
-          ${info.event ? `<span class="eyebrow">${info.event.round ? `Round ${info.event.round} of ${info.event.rounds} · ` : ''}${esc(info.event.gp)} · Qualifying</span>` : ''}
-          <h2>${head}</h2>
-          <p>${esc(info.trackName)} · ${formatTime(res.playerTime)}${gap ? ` · ${gap}` : ''}</p>
+          <span class="eyebrow">${ev ? `${ev.round ? `Round ${ev.round} of ${ev.rounds} · ` : ''}${esc(ev.gp)} · ` : ''}${esc(info.trackName)}</span>
+          <h2>Qualifying</h2>
         </div>
-      </div>
-      <div class="table-wrap">
-        <table class="res-table">
-          <thead><tr><th>Pos</th><th>Driver</th><th>Time</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-      ${chips ? `<ul class="chips">${chips}</ul>` : ''}
-      <div class="menu">
-        <button class="btn primary" data-act="quali-race" data-primary><span>Start the race</span><small>from P${pos} on the grid</small></button>
-        <button class="btn" data-act="quit"><span>Menu</span><small></small></button>
+        <span class="ts-meta">${esc(info.meta || 'one flying lap')}</span>
+      </header>
+      <div class="ts-body">
+        <div class="ts-table">
+          <table class="res-table sheet-table">
+            <thead><tr><th>Pos</th><th>Driver</th><th>Team</th><th class="r">Time / gap</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <aside class="ts-side">
+          <div class="card">
+            <span class="label">Your lap</span>
+            <div class="bigpos"><b>P${pos}</b><span>${pos === 1 ? 'pole position' : pos === 2 ? 'front row' : pos <= 10 ? 'top ten' : 'on the grid'}</span></div>
+            <dl class="kv">
+              <dt>Lap</dt><dd>${formatTime(res.playerTime)}</dd>
+              <dt>Gap</dt><dd>${gap}</dd>
+            </dl>
+          </div>
+          ${chips ? `<ul class="chips">${chips}</ul>` : ''}
+          <div class="menu">
+            <button class="btn primary" data-act="quali-race" data-primary><span>Start the race</span><small>from P${pos}</small></button>
+            <button class="btn" data-act="quit"><span>Menu</span><small></small></button>
+          </div>
+        </aside>
       </div>`;
     show('results');
+  }
+
+  // ---------- the career's paper (story.js) ----------
+
+  const bar = (v, lo, cls = '') => `<s class="${cls}" style="--v:${Math.max(0.06, Math.min(1, (v - lo) / (1 - lo))).toFixed(2)}"></s>`;
+
+  function showReport(rep) {
+    const d = rep.debrief;
+    const t = d.targets;
+    const car = d.car;
+    const tick = (ok) => `<span class="${ok ? 'ok' : 'no'}">[${ok ? '✓' : '✗'}]</span>`;
+    const moved = d.champ.before ? d.champ.before - d.champ.after : 0;
+    $('#report').innerHTML = `
+      <article class="paper-news">
+        <div class="masthead"><b>The Pit Wall</b><span class="label">${esc(rep.dateline)}</span></div>
+        <h1 class="headline">${esc(rep.headline)}</h1>
+        <p class="standfirst">${esc(rep.standfirst)}</p>
+        <div class="news-cols">
+          <figure>${duelSVG(rep.figure.lead, rep.figure.chase)}<figcaption>${esc(rep.figure.caption)}</figcaption></figure>
+          <div class="col"><span class="label">The race</span><p>${esc(rep.race)}</p></div>
+          <div class="col"><span class="label">Around the paddock</span><p>${esc(rep.paddock)}</p></div>
+        </div>
+      </article>
+      <aside class="debrief">
+        <div class="dhead"><b style="--c:${d.team.color}"><i></i>Team debrief</b><span class="label">${esc(d.team.name)}</span></div>
+        <div class="dsec">
+          <span class="label">Targets</span>
+          <p class="memo">${tick(t.metPos)} P${t.target} or better ${'.'.repeat(4)} ${t.dnf ? 'out' : `P${t.pos}`}<br>${tick(t.beatMate)} Beat ${esc(t.mate)} ${'.'.repeat(6)} ${t.mateGap != null ? `${t.beatMate ? '+' : '−'}${t.mateGap.toFixed(1)} s` : t.beatMate ? 'ahead' : 'behind'}</p>
+          <div class="meter"><span>Reputation</span>${bar(d.rep.value / 100, 0)}<b>${d.rep.value}</b><span class="${d.rep.change >= 0 ? 'up' : 'down'}">${d.rep.change >= 0 ? '+' : '−'}${Math.abs(d.rep.change)}</span></div>
+        </div>
+        ${
+          car
+            ? `<div class="dsec">
+          <span class="label">The car · ${car.rank} of ${car.of}${car.trend > 0.004 ? ' ▲' : car.trend < -0.004 ? ' ▼' : ''}</span>
+          <div class="bars"><span>ENG</span>${bar(car.engine, 0.78)}<span></span><span>AERO</span>${bar(car.aero, 0.55)}<span></span><span>REL</span>${bar(car.reliability, 0.65)}<span>${car.reliability < 0.75 ? '⚠' : ''}</span></div>
+          <p class="memo">${esc(car.note)}</p>
+        </div>`
+            : ''
+        }
+        <div class="dsec">
+          <span class="label">Championship</span>
+          <p class="memo">You ${d.champ.before ? `P${d.champ.before} → ` : ''}P${d.champ.after}${moved > 0 ? ' <span class="ok">▲</span>' : moved < 0 ? ' <span class="no">▼</span>' : ''} · ${d.champ.points} pts<br>Team P${d.champ.team} · ${d.champ.teamPoints} pts${d.champ.ahead ? ` · ${d.champ.ahead.gap} behind ${esc(d.champ.ahead.name)}` : ''}</p>
+        </div>
+        <div class="menu">
+          <button class="btn primary" data-act="season-continue" data-primary><span>${d.next ? `Next: ${esc(d.next)}` : 'End of the year'}</span></button>
+        </div>
+      </aside>`;
+    show('report');
+  }
+
+  function showWinter(rep) {
+    const moves = rep.moves
+      .map(
+        (m) => `<div class="move">
+          <span class="who ${m.you ? 'you' : m.kind === 'rookie' ? 'new' : ''}">${esc(m.who)}</span>
+          ${m.from ? `<span class="tm" style="--c:${m.from.color}">${esc(m.from.name)}</span>` : `<span class="tm none">${m.kind === 'rookie' ? 'Junior series' : m.you ? 'Newcomer' : 'No seat'}</span>`}
+          <span class="arrow" aria-hidden="true">${m.to ? '→' : '⋯'}</span>
+          ${m.to ? `<span class="tm" style="--c:${m.to.color}">${esc(m.to.name)}</span>` : `<span class="tm none">${m.kind === 'retire' ? 'Retires' : 'Without a seat'}</span>`}
+          <small>${esc(m.note)}</small>
+        </div>`
+      )
+      .join('');
+    const notes = rep.notes.map((n) => `<div class="col"><span class="label">${esc(n.title)}</span><p>${esc(n.text)}</p></div>`).join('');
+    const ratings = rep.ratings
+      .map((r) => `<tr${r.mate ? ' class="me"' : ''}><td>${esc(r.code)}${r.mate ? ' · mate' : ''}</td><td>${r.age}</td><td class="r">${r.before} → ${r.after}</td><td class="${r.after > r.before ? 'up' : r.after < r.before ? 'down' : ''}">${r.after > r.before ? '▲' : r.after < r.before ? '▼' : '='}</td></tr>`)
+      .join('');
+    const k = rep.contract;
+    $('#report').innerHTML = `
+      <article class="paper-news">
+        <div class="masthead"><b>The Pit Wall</b><span class="label">${esc(rep.dateline)}</span></div>
+        <h1 class="headline">${esc(rep.headline)}</h1>
+        <p class="standfirst">${esc(rep.standfirst)}</p>
+        <div class="moves">${moves}</div>
+        ${notes ? `<div class="news-cols" style="grid-template-columns: repeat(${rep.notes.length}, minmax(0, 1fr))">${notes}</div>` : ''}
+      </article>
+      <aside class="debrief">
+        ${
+          ratings
+            ? `<div class="dsec" style="border-top:0;padding-top:0">
+          <span class="label">Ratings after the winter</span>
+          <table class="ratings"><thead><tr><th>Driver</th><th>Age</th><th class="r">Rating</th><th></th></tr></thead><tbody>${ratings}</tbody></table>
+        </div>`
+            : ''
+        }
+        <div class="dsec">
+          <span class="label">Contract · ${k.year}</span>
+          <div class="dhead"><b style="--c:${k.color}"><i></i>${esc(k.team)}</b><span class="stamp">Signed</span></div>
+          <p class="memo">${k.mate ? `Teammate ${esc(k.mate)}<br>` : ''}Car ${k.rank} of ${k.of} · they expect about P${k.expect}</p>
+        </div>
+        <div class="menu">
+          <button class="btn primary" data-act="winter-done" data-primary><span>Start ${k.year}</span></button>
+        </div>
+      </aside>`;
+    show('report');
   }
 
   root.addEventListener('change', (e) => {
@@ -1115,6 +1296,8 @@ export function createUI(root, h) {
     else if (act === 'season-race') h.onSeasonRace();
     else if (act === 'quali-race') h.onQualiRace();
     else if (act === 'season-continue') h.onSeasonContinue();
+    else if (act === 'report' && lastReport) showReport(lastReport);
+    else if (act === 'winter-done') h.onWinterDone();
     else if (act === 'season-new') h.onSeasonAbandon();
     else if (act === 'career') openCareer();
     else if (act === 'career-start') h.onCareerStart({ laps: careerSetup.laps, difficulty: careerSetup.difficulty, arcade: careerSetup.arcade });
@@ -1235,10 +1418,16 @@ export function createUI(root, h) {
     show,
     hideAll,
     setPauseInfo,
+    setLiveCaption,
+    get covers() {
+      return PAGES.has(current);
+    },
     openSetup,
     openTeam,
     openSeason,
     showResults,
+    showReport,
+    showWinter,
     openCareer,
     showQuali,
     showChallenge,

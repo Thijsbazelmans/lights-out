@@ -15,11 +15,12 @@ import { bindTouchControls, initInput, isTouchDevice, onFirstTouch, readInput, s
 import { clamp, formatGap, formatTime } from './util.js';
 import { challengeLink, challengeProblem, codeFrom, decodeChallenge } from './challenge.js';
 import { showPoster } from './poster.js';
-import { afterRace, currentCareer, endOfYear, raceTarget, retireCareer, signFor, startCareer } from './career.js';
+import { afterRace, careerRivals, currentCareer, endOfYear, raceTarget, retireCareer, signFor, startCareer, winterRead } from './career.js';
+import { raceReport, winterReport } from './story.js';
 import { POINTS, ROUNDS, abandonSeason, currentSeason, isComplete, nextTrack, playerStanding, recordRound, seasonCars, standings, startSeason, teamStanding } from './season.js';
 
 // Bump together with --build in css/style.css and CACHE in sw.js.
-const BUILD = '42';
+const BUILD = '43';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -80,6 +81,7 @@ const state = {
   careerTarget: null, // this career race's target (career.js raceTarget)
   trackId: TRACKS.some((t) => t.id === save.settings.lastTrack) ? save.settings.lastTrack : TRACKS[0].id,
   resultsShown: false,
+  meta: '', // laps, rivals, Arcade: for the results sheet
 };
 
 const ui = createUI(document.getElementById('ui'), {
@@ -114,9 +116,21 @@ const ui = createUI(document.getElementById('ui'), {
     startCareer(opts);
     ui.openCareer();
   },
+  // Signing: the market moves, and the winter paper shows how.
   onCareerSign: (teamId) => {
     const c = currentCareer();
-    if (c && signFor(c, teamId)) clearWeekend();
+    if (c && signFor(c, teamId)) {
+      clearWeekend();
+      ui.showWinter(winterReport(c));
+    } else ui.openCareer();
+  },
+  onWinterShow: () => {
+    const c = currentCareer();
+    if (c && c.winter) ui.showWinter(winterReport(c));
+  },
+  onWinterDone: () => {
+    const c = currentCareer();
+    if (c) winterRead(c);
     ui.openCareer();
   },
   onCareerRace: () => {
@@ -383,6 +397,9 @@ function launch({ mode, trackId, laps, difficulty, arcade = true, team, seat, gr
   // A season race: the cars as they've developed this season (season.js DEV).
   const cars = mode === 'season' || mode === 'quali' ? seasonCars(activeSeason()) : null;
   const withCar = (d) => (cars && cars[d.teamId] ? { ...d, car: cars[d.teamId], team: { ...d.team, car: cars[d.teamId] } } : d);
+  // A career's year has its own line-up: who drives where, and how good they are now.
+  const career = (mode === 'season' || mode === 'quali') && state.seasonKind === 'career' ? currentCareer() : null;
+  state.meta = `${mode === 'quali' || mode === 'raceQuali' ? 'qualifying' : `${laps} laps`} · ${lv.difficulty} · arcade ${lv.arcade ? 'on' : 'off'}`;
   state.race = new Race({
     track,
     mode: mode === 'season' ? 'race' : mode === 'raceQuali' ? 'quali' : mode,
@@ -390,7 +407,7 @@ function launch({ mode, trackId, laps, difficulty, arcade = true, team, seat, gr
     difficulty: lv.difficulty,
     arcade: lv.arcade,
     player: withCar(playerFor(team, seat)),
-    rivals: rivalsFor(team, seat).map(withCar),
+    rivals: (career && career.season ? careerRivals(career) : rivalsFor(team, seat)).map(withCar),
     record: rec,
     wear: save.settings.wear !== false,
     grid,
@@ -639,10 +656,6 @@ function showResults(r) {
   }
   if (res.playerDnf) chips.push({ kind: 'red', text: res.playerDnfWhy === 'engine' ? 'Retired: engine failure' : 'Retired: the car gave up (damage)' });
   else if (r.prevBestPos == null || res.playerPos < r.prevBestPos) chips.push({ kind: 'green', text: `Best finish here: P${res.playerPos}` });
-  if (r.fromGrid && p.gridPos && !res.playerDnf) {
-    const gained = p.gridPos - res.playerPos;
-    chips.push({ kind: gained > 0 ? 'green' : 'wear', text: `Started P${p.gridPos}${gained ? ` · ${gained > 0 ? 'gained' : 'lost'} ${Math.abs(gained)} place${Math.abs(gained) > 1 ? 's' : ''}` : ''}` });
-  }
   if (res.playerPenalty) chips.push({ kind: 'red', text: `No pit stop: +${res.playerPenalty}s` });
   if (res.playerStops.length) {
     // Each stop, with any time it spent held for traffic or waiting for a front wing.
@@ -658,6 +671,8 @@ function showResults(r) {
   }
   if (p.wears) chips.push({ kind: 'wear', text: `Tyres ${Math.round(p.tyres * 100)}% · Car ${Math.round((1 - p.damage) * 100)}%` });
   let season = null;
+  let career = null; // the team's verdict (career.js afterRace)
+  let report = null; // the career's paper for this race (story.js)
   const s = activeSeason();
   if (state.mode === 'season' && s && !isComplete(s)) {
     const order = res.rows.map((row) => row.driver);
@@ -685,16 +700,12 @@ function showResults(r) {
     // The career: the team's target for this race, and your reputation.
     const c = state.seasonKind === 'career' ? currentCareer() : null;
     if (c && state.careerTarget) {
-      const t = afterRace(c, res.rows, state.careerTarget);
-      chips.unshift(
-        { kind: t.metPos ? 'green' : 'red', text: `Team target P${t.target} or better: ${t.metPos ? 'met' : 'missed'}` },
-        { kind: t.beatMate ? 'green' : 'red', text: `${t.beatMate ? 'Beat' : 'Behind'} ${t.mate.name}` },
-        { kind: 'wear', text: `Reputation ${t.rep} (${t.change >= 0 ? '+' : ''}${t.change})` }
-      );
+      career = afterRace(c, res.rows, state.careerTarget);
+      report = raceReport({ c, res, def: r.track.def, t: career, grid: r.fromGrid ? p.gridPos : null, before: before ? before.pos : null, stops: res.playerStops, fieldStop: res.fieldStop });
       if (isComplete(s)) endOfYear(c);
     }
   }
-  ui.showResults(res, { trackName: r.track.name, event: r.event, chips, season });
+  ui.showResults(res, { trackName: r.track.name, event: r.event, chips, season, career, report, meta: state.meta, teamId: p.teamId, grid: r.fromGrid && !res.playerDnf ? p.gridPos : null });
   syncChrome();
 }
 
@@ -710,7 +721,7 @@ function showQuali(r) {
   }
   const mate = res.rows.findIndex((row) => !row.isPlayer && row.team === p.teamId);
   if (mate >= 0) chips.push({ kind: res.playerPos < mate + 1 ? 'green' : 'wear', text: `${res.playerPos < mate + 1 ? 'Ahead of' : 'Behind'} your teammate (P${mate + 1})` });
-  ui.showQuali(res, { trackName: r.track.name, event: r.event, chips });
+  ui.showQuali(res, { trackName: r.track.name, event: r.event, chips, meta: state.meta, teamId: p.teamId });
   syncChrome();
 }
 
@@ -732,6 +743,17 @@ function frameEvery() {
   return Math.max(1, Math.round(1 / (racing ? 60 : 30) / screenGap));
 }
 
+// Under the frame round the menu race: where it is and who's leading.
+let captionT = 1;
+function liveCaption() {
+  const a = state.attract;
+  if (state.race || !a || !ui.current) return;
+  const lead = a.order && a.order[0];
+  const s = currentSeason();
+  const next = s && !isComplete(s) ? `next: round ${s.round + 1} · ${nextTrack(s).name}` : `${a.track.def.gp}`;
+  ui.setLiveCaption(`Fig. 1 — ${a.track.def.name}${lead ? ` · ${lead.code} leads` : ''}`, next);
+}
+
 function frame(now) {
   const gap = (now - last) / 1000;
   last = now;
@@ -741,6 +763,18 @@ function frame(now) {
     return;
   }
   if (gap > 0.002 && gap < 0.1) screenGap += (gap - screenGap) * 0.05;
+  if (!state.race && ui.covers) {
+    // A whole page over the menu race (the circuit plate, the career's
+    // paper): nothing to draw behind it, but the music plays on.
+    musicTick();
+    requestAnimationFrame(frame);
+    return;
+  }
+  captionT += gap;
+  if (captionT > 1) {
+    captionT = 0;
+    liveCaption();
+  }
   owed += gap;
   if (++skipped >= frameEvery()) {
     skipped = 0;

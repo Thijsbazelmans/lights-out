@@ -1503,7 +1503,7 @@ export class Race {
     let prev = 0;
     for (const c of this.order) {
       if (c.dnf) {
-        rows.push({ name: c.name, code: c.code, team: c.teamId, driver: c.driverId, livery: c.livery, isPlayer: c.isPlayer, time: Infinity, penalty: 0, best: c.bestLap, finished: false, dnf: true });
+        rows.push({ name: c.name, code: c.code, team: c.teamId, driver: c.driverId, livery: c.livery, isPlayer: c.isPlayer, time: Infinity, penalty: 0, best: c.bestLap, finished: false, dnf: true, why: c.dnfWhy, stops: this.pits ? c.stops || 0 : null, grid: c.gridPos || null });
         continue;
       }
       let time = c.finished ? c.finishTime : null;
@@ -1513,7 +1513,7 @@ export class Race {
       }
       prev = time;
       const penalty = c.finished ? c.penalty || 0 : this.penaltyOf(c);
-      rows.push({ name: c.name, code: c.code, team: c.teamId, driver: c.driverId, livery: c.livery, isPlayer: c.isPlayer, time: time + penalty, penalty, best: c.bestLap, finished: c.finished });
+      rows.push({ name: c.name, code: c.code, team: c.teamId, driver: c.driverId, livery: c.livery, isPlayer: c.isPlayer, time: time + penalty, penalty, best: c.bestLap, finished: c.finished, stops: this.pits ? c.stops || 0 : null, grid: c.gridPos || null });
     }
     // Penalties can change the order.
     rows.sort((a, b) => a.time - b.time);

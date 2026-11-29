@@ -169,14 +169,18 @@ export function startSeason(opts) {
 }
 
 // A season, not yet saved anywhere (a championship or a career's year).
-// prevCars: the cars at the end of the season before (see newDev).
-export function newSeason({ laps, difficulty, arcade = true, team, seat, prevCars = null }) {
-  const lineup = [];
-  for (const t of TEAMS) {
-    t.drivers.forEach((d, i) => {
-      const you = t.id === team && i === seatOf(seat);
-      lineup.push(you ? { id: 'you', code: 'YOU', name: 'You', teamId: t.id } : { id: d.id, code: d.code, name: d.name, teamId: t.id });
-    });
+// prevCars: the cars at the end of the season before (see newDev). lineup:
+// who drives for whom (a career's year, career.js); else the 2026 grid with
+// you in `seat` of `team`.
+export function newSeason({ laps, difficulty, arcade = true, team, seat, prevCars = null, lineup = null }) {
+  if (!lineup) {
+    lineup = [];
+    for (const t of TEAMS) {
+      t.drivers.forEach((d, i) => {
+        const you = t.id === team && i === seatOf(seat);
+        lineup.push(you ? { id: 'you', code: 'YOU', name: 'You', teamId: t.id } : { id: d.id, code: d.code, name: d.name, teamId: t.id });
+      });
+    }
   }
   const zero = () => Object.fromEntries(lineup.map((d) => [d.id, 0]));
   return {
