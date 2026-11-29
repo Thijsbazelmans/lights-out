@@ -165,18 +165,16 @@ export function drawHUD(ctx, race, cam, w, h, ins, opts) {
   // ---- on a phone: how far you're steering, and gas and brake ----
   const gauges = !!opts.touchUI;
   if (race.pits) drawPitStatus(ctx, race, p, sx - (gauges ? 14 : 0) - 8 - 84, sy, 84, sh, race.time);
-  const below = gauges && shortLandscape ? 18 : 0; // steering bar goes under the panel when sideways
   if (gauges) drawInputs(ctx, p, sx, sy, sw, sh, shortLandscape ? sy + sh + 6 : sy - 18);
 
   drawCarTags(ctx, race, cam, w, h);
 
-  // ---- your pit stop call, then the corner call: under the timer (under
-  // the speed panel when sideways) ----
-  const callY = shortLandscape ? sy + sh + 8 + below : T + 62;
-  const room = Math.min(cx - (L + pw) - 8, mx - 6 - cx - 8) * 2;
-  const callW = Math.min(narrow ? 172 : 214, room);
-  const pitH = drawPitCall(ctx, race, cx, callY, Math.min(300, room), race.time);
-  if (race.call) drawCall(ctx, race.call, cx, callY + pitH, callW, race.time);
+  // ---- your pit stop call and the corner call: low in the middle, just
+  // above the speed panel (at the bottom when the speed sits up top), so the
+  // road ahead stays clear ----
+  const callBottom = shortLandscape ? B : sy - (gauges ? 24 : 8);
+  const lowHalf = Math.min(cx - L, R - cx) - 16;
+  const callsTop = drawLowCalls(ctx, race, cx - Math.min(260, lowHalf), cx + Math.min(260, lowHalf), callBottom, race.time, narrow ? 172 : 214);
   // ---- the pit stop you play: above the speed panel (at the bottom when sideways) ----
   if (race.pits && race.pits.game) {
     const gw = Math.min(320, w - 24);
@@ -205,16 +203,19 @@ export function drawHUD(ctx, race, cam, w, h, ins, opts) {
     drawEventCard(ctx, ev, cx, cy, cw, fade, narrow);
   }
 
-  // ---- messages ----
-  let my2 = shortLandscape ? T + 160 : h * (portraitTouch ? 0.24 : 0.27);
-  for (const m of race.messages) {
+  // ---- messages: above the calls, the newest lowest, below your car ----
+  const carLow = cam.anchorY + 40;
+  let my2 = callsTop - 8;
+  for (const m of race.messages.slice(-3).reverse()) {
     const appear = clamp(m.t / 0.14, 0, 1);
     const fade = clamp((m.dur - m.t) / 0.3, 0, 1);
     const s = (1 + (1 - appear) * 0.5) * m.scale;
+    const size = (narrow ? 24 : 30) * s;
+    if (my2 - size < carLow) break;
     ctx.globalAlpha = fade;
-    drawBanner(ctx, m.text, m.color, cx, my2, (narrow ? 26 : 34) * s);
+    drawBanner(ctx, m.text, m.color, cx, my2 - size / 2, size);
     ctx.globalAlpha = 1;
-    my2 += (narrow ? 34 : 44) * m.scale + 6;
+    my2 -= size + 8;
   }
 }
 
@@ -462,6 +463,38 @@ function drawPitStatus(ctx, race, p, x, y, w, h, time, compact = false) {
   }
 }
 
+// How tall the pit call would be right now (0: none), to stack it from the
+// bottom up.
+function pitCallHeight(race) {
+  const pits = race.pits;
+  const p = race.player;
+  if (!pits || !p || p.pit || p.finished || race.phase !== 'race') return 0;
+  if (pits.hint()) return 58;
+  return pits.lastLap() ? 40 : 0;
+}
+
+// The pit call and the corner call low in the middle, side by side when both
+// are up (build 44: the owner looks at the top of the screen to see where
+// they're going). Between lo and hi across, ending at `bottom`. Returns the
+// top of what it drew (bottom when nothing).
+function drawLowCalls(ctx, race, lo, hi, bottom, time, callMax = 214) {
+  const pitH = pitCallHeight(race);
+  const callH = race.call ? 42 : 0;
+  if (!pitH && !callH) return bottom;
+  const room = hi - lo;
+  const both = pitH && callH;
+  const pitW = Math.min(both ? 220 : 300, both ? (room - 8) * 0.52 : room);
+  const callW = Math.min(callMax, both ? room - 8 - pitW : room);
+  const total = (pitH ? pitW : 0) + (callH ? callW : 0) + (both ? 8 : 0);
+  let x = clamp((lo + hi) / 2 - total / 2, lo, hi - total);
+  if (pitH) {
+    drawPitCall(ctx, race, x + pitW / 2, bottom - pitH, pitW, time);
+    x += pitW + 8;
+  }
+  if (callH) drawCall(ctx, race.call, x + callW / 2, bottom - callH, callW, time);
+  return bottom - Math.max(pitH, callH);
+}
+
 // PIT ENTRY coming up: an arrow to the side the entry is on.
 // The pit stop you still owe: close to the entry, a big card with the side
 // to keep to; before that, all through your last chance, BOX THIS LAP.
@@ -703,8 +736,9 @@ function drawCarTags(ctx, race, cam, w, h) {
 // Phone held sideways. The column above the steering controls holds
 // position, lap times, gaps and messages; the speed sits right next to the
 // gas, and the map in the corner above the pedals, next to the pause
-// button. Only the start lights, the title card before the start and the
-// corner calls use the middle.
+// button. The pit and corner calls sit at the bottom middle, under your car;
+// only the start lights, the title card before the start and the stop you
+// play use the top.
 function drawSideHUD(ctx, race, cam, w, h, ins, opts) {
   const p = race.player;
   const T = ins.top + 10;
@@ -786,8 +820,13 @@ function drawSideHUD(ctx, race, cam, w, h, ins, opts) {
     const cw = Math.min(gapR - gapL, 440);
     drawEventCard(ctx, ev, (gapL + gapR) / 2, T + (isRace ? 68 : 0), cw, fade, true);
   }
-  const pitH = before ? 0 : drawPitCall(ctx, race, mid, T, Math.min(280, gapR - gapL), race.time);
-  if (race.call && !before) drawCall(ctx, race.call, mid, T + pitH, Math.min(214, gapR - gapL), race.time);
+  // Pit and corner calls: at the bottom, between the steering buttons and the
+  // speed, just under your car, so the top of the screen shows the road.
+  if (!before) {
+    const lowL = steerLeft ? sr.right + 10 : tileX + tileW + 10;
+    const lowR = steerLeft ? tileX - 10 : sr.left - 10;
+    drawLowCalls(ctx, race, lowL, lowR, h - ins.bottom - 8, race.time);
+  }
   if (race.pits && race.pits.game) {
     // Top middle, where the corner calls go, so the car and crew stay in view.
     const gw = Math.min(320, gapR - gapL);

@@ -29,12 +29,57 @@ function startMarks(p, scale) {
     <g transform="translate(${(sx + nx).toFixed(1)} ${(sy + ny).toFixed(1)}) rotate(${deg.toFixed(1)})" fill="none" stroke="${INK}" stroke-width="${3.2 * scale}" stroke-linecap="round" stroke-linejoin="round"><path d="M${-len / 2} 0 L${len / 2} 0 M${len / 2 - 12 * scale} ${-8 * scale} L${len / 2} 0 L${len / 2 - 12 * scale} ${8 * scale}"/></g>`;
 }
 
+// Corner names on the drawing (the weekend's circuit screen): each a little
+// way out from the middle of the circuit, on a leader line; one that would
+// run into another (or off the plate) is left to the list beside it.
+function labelsFor(p, labels, s, box) {
+  const cx = p.w / 2;
+  const cy = p.h / 2;
+  const placed = [];
+  const out = [];
+  p.corners.forEach((c, i) => {
+    const name = labels[i];
+    if (!name) return;
+    const [x, y] = c.at;
+    let dx = x - cx;
+    let dy = (y - cy) * 1.4;
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    const fs = 21 * s;
+    const w = name.length * fs * 0.62;
+    const h = fs * 2.1;
+    for (const reach of [64, 104, 150]) {
+      const ax = x + dx * reach * s;
+      const ay = y + dy * reach * s;
+      const anchor = dx > 0.35 ? 'start' : dx < -0.35 ? 'end' : 'middle';
+      const bx = anchor === 'start' ? ax : anchor === 'end' ? ax - w : ax - w / 2;
+      const by = ay - fs;
+      const r = { x: bx - 6 * s, y: by - 4 * s, w: w + 12 * s, h: h + 8 * s };
+      if (r.x < box.x || r.y < box.y || r.x + r.w > box.x + box.w || r.y + r.h > box.y + box.h) continue;
+      if (placed.some((q) => r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h)) continue;
+      if (p.corners.some((o) => o.at[0] > r.x && o.at[0] < r.x + r.w && o.at[1] > r.y && o.at[1] < r.y + r.h)) continue;
+      placed.push(r);
+      out.push(`<path d="M${x} ${y} L${ax.toFixed(1)} ${(ay - fs * 0.35).toFixed(1)}" stroke="${INK}" stroke-width="${1.6 * s}" fill="none"/>
+        <g stroke="${PAPER}" stroke-width="${6 * s}" stroke-linejoin="round" paint-order="stroke">
+        <text x="${ax.toFixed(1)}" y="${ay.toFixed(1)}" text-anchor="${anchor}" font-family="JetBrains Mono, monospace" font-weight="700" font-size="${fs}" fill="${INK}" letter-spacing="${0.5 * s}">${esc(name.toUpperCase())}</text>
+        <text x="${ax.toFixed(1)}" y="${(ay + fs * 1.05).toFixed(1)}" text-anchor="${anchor}" font-family="JetBrains Mono, monospace" font-weight="700" font-size="${fs * 0.85}" fill="${RED}">${c.kmh} km/h</text>
+        </g>`);
+      return;
+    }
+  });
+  return out.join('');
+}
+
+const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+
 // The full plate: outline in ink and red, the start line, and a marker on
-// every corner (a chicane's two halves share one: "4–5").
-export function plateSVG(id, { title = '' } = {}) {
+// every corner (a chicane's two halves share one: "4–5"). labels: a name per
+// corner to write beside it (the weekend's circuit screen).
+export function plateSVG(id, { title = '', labels = null } = {}) {
   const p = PLATES[id];
   if (!p) return '';
-  const pad = 34;
+  const pad = labels ? 150 : 34;
   const s = Math.max(p.w, p.h * 1.6) / 1000; // keeps marks the same size on narrow circuits
   const marks = p.corners
     .map((c) => {
@@ -49,6 +94,7 @@ export function plateSVG(id, { title = '' } = {}) {
     <path d="${d}" fill="none" stroke="${INK}" stroke-width="${17 * s}" stroke-linejoin="round"/>
     <path d="${d}" fill="none" stroke="${RED}" stroke-width="${9.5 * s}" stroke-linejoin="round"/>
     ${startMarks(p, s)}
+    ${labels ? labelsFor(p, labels, s, { x: -pad + 4, y: -pad + 4, w: p.w + pad * 2 - 8, h: p.h + pad * 2 - 8 }) : ''}
     ${marks}
   </svg>`;
 }

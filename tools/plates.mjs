@@ -56,7 +56,8 @@ function corners(t) {
     if (Math.abs(ang) < (14 * Math.PI) / 180) continue;
     let v = Infinity;
     for (let q = g.start - 4; q <= g.end + 4; q++) v = Math.min(v, t.vProfile[(((s0 + q) % n) + n) % n]);
-    out.push({ apex, at: ((s0 + g.start) % n) / n, end: ((s0 + g.end) % n) / n, v });
+    v = Math.min(v, PHYS.TOP); // (the computer cars' straights go past top speed; a kink there is flat out)
+    out.push({ apex, at: ((s0 + g.start) % n) / n, end: ((s0 + g.end) % n) / n, v, deg: Math.round((Math.abs(ang) * 180) / Math.PI), dir: g.dir });
   }
   return out.sort((a, b) => a.at - b.at);
 }
@@ -97,11 +98,13 @@ for (const def of ALL_REAL) {
     if (g && (c.at - g.end) * lenPx < MERGE) {
       g.to = i + 1;
       g.end = c.end;
+      g.deg += c.deg;
+      g.dirs += c.dir > 0 ? 'R' : 'L';
       if (c.v < g.v) {
         g.v = c.v;
         g.apex = c.apex;
       }
-    } else groups.push({ from: i + 1, to: i + 1, end: c.end, v: c.v, apex: c.apex });
+    } else groups.push({ from: i + 1, to: i + 1, at: c.at, end: c.end, v: c.v, apex: c.apex, deg: c.deg, dirs: c.dir > 0 ? 'R' : 'L' });
   });
   const flat = t.vProfile.reduce((s, v) => s + (v >= PHYS.TOP * 0.97 ? 1 : 0), 0) / n;
   const dirAt = Math.round(n * 0.015);
@@ -116,6 +119,9 @@ for (const def of ALL_REAL) {
     corners: groups.map((g) => ({
       n: g.from === g.to ? `${g.from}` : `${g.from}–${g.to}`,
       at: P(g.apex),
+      lap: Math.round(g.at * 1000) / 1000,
+      turn: g.dirs,
+      deg: g.deg,
       kmh: Math.round(g.v * KMH / 5) * 5,
       kind: g.v < PHYS.TOP * 0.5 ? 'brake' : g.v < PHYS.TOP * 0.85 ? 'lift' : 'flat',
     })),

@@ -4,7 +4,8 @@
 
 import { TRACKS } from './data/tracks.js';
 import { TEAMS, carScore, teamById } from './data/teams.js';
-import { CAREER, currentCareer, raceTarget, rating } from './career.js';
+import { CAREER, currentCareer, raceTarget, rating, yearOf } from './career.js';
+import { CORNER_NAMES, cornerName } from './data/corners.js';
 import { drawF1 } from './car.js';
 import { duelSVG, plateData, plateSVG, thumbSVG } from './plate.js';
 import { save } from './storage.js';
@@ -24,7 +25,7 @@ export function createUI(root, h) {
   let resetArmed = 0;
 
   root.innerHTML = `
-  <div class="live-frame" id="live-frame" aria-hidden="true" hidden><span class="live-tag">Live</span><p class="live-cap"><span id="live-cap"></span><span id="live-next"></span></p></div>
+  <div class="live-frame" id="live-frame" aria-hidden="true" hidden><span class="live-tag">Replay</span><p class="live-cap"><span id="live-cap"></span><span id="live-next"></span></p></div>
 
   <section class="screen rail" data-screen="title" hidden>
     <div class="sheet">
@@ -259,6 +260,10 @@ export function createUI(root, h) {
     <div class="modal results tsheet" id="results"></div>
   </section>
 
+  <section class="screen page" data-screen="circuit" hidden>
+    <div class="page-grid circuit-page" id="circuit-body"></div>
+  </section>
+
   <section class="screen page" data-screen="report" hidden>
     <div class="report" id="report"></div>
   </section>`;
@@ -270,12 +275,16 @@ export function createUI(root, h) {
   // Screens that sit beside the live race (it shows in the frame); the
   // pages cover it (main.js then doesn't draw it).
   const RAIL = new Set(['title', 'settings', 'team', 'season', 'career']);
-  const PAGES = new Set(['setup', 'report']);
+  const PAGES = new Set(['setup', 'report', 'circuit']);
+
+  // Every scrolling part of a screen, back to its top when the screen opens.
+  const SCROLLERS = '.sheet, .modal, .page-grid, .form-col, .ts-table, .ts-side, .report, .paper-news, .debrief, .circuit-side';
 
   function show(name) {
     current = name;
     for (const [k, el] of Object.entries(screens)) el.hidden = k !== name;
     $('#live-frame').hidden = !RAIL.has(name);
+    if (screens[name]) screens[name].querySelectorAll(SCROLLERS).forEach((el) => (el.scrollTop = 0));
     if (name === 'title') refreshTitle();
     if (name === 'settings' || name === 'setup') refreshSegs();
     if (name === 'settings') $('#settings-name').value = save.settings.name || '';
@@ -502,14 +511,14 @@ export function createUI(root, h) {
     const after = s.results.length ? `After the ${esc(TRACKS[s.results.length - 1].gp)}, round ${s.results.length} of ${ROUNDS}` : 'Before round 1';
     return `
       <span class="eyebrow">${after}</span>
-      <div class="seg" id="standings-tab">
+      <div class="seg standings-tab">
         <button data-tab="drivers" class="${standingsTab === 'drivers' ? 'on' : ''}">Drivers</button>
         <button data-tab="teams" class="${standingsTab === 'teams' ? 'on' : ''}">Teams</button>
         <button data-tab="races" class="${standingsTab === 'races' ? 'on' : ''}">Races</button>
         ${s.dev ? `<button data-tab="cars" class="${standingsTab === 'cars' ? 'on' : ''}">Cars</button>` : ''}
       </div>
       ${s.dev ? latestNews(s) : ''}
-      <div id="standings-table">${standingsContent(s)}</div>`;
+      <div class="standings-table">${standingsContent(s)}</div>`;
   }
 
   function openSeason() {
@@ -1118,6 +1127,70 @@ export function createUI(root, h) {
     show('results');
   }
 
+  // ---------- the weekend's circuit (season and career) ----------
+
+  let circuitKind = 'season';
+
+  // Before qualifying: the circuit as a plate with its corners named, how
+  // fast each one is, and what this weekend is.
+  function openCircuit(kind) {
+    circuitKind = kind;
+    const c = kind === 'career' ? currentCareer() : null;
+    const s = c ? c.season : currentSeason();
+    if (!s || isComplete(s)) return;
+    const def = nextTrack(s);
+    const p = plateData(def.id);
+    const names = p ? p.corners.map((cn, i, all) => cornerName(def.id, cn, i, all)) : [];
+    const real = CORNER_NAMES[def.id] || {};
+    // On the drawing: the real names, and what the unnamed slow corners are.
+    // (Only where the plate is big enough to read them: on a phone the list says it.)
+    const labels = p && window.innerWidth >= 1000 ? p.corners.map((cn, i) => (real[cn.n] || (cn.kind === 'brake' ? names[i] : '')) || '') : null;
+    const arcade = s.arcade !== false;
+    const lap = save.peekLap(def.id, arcade);
+    const rec = save.peek(def.id);
+    const cell = (label, value, cls = '') => `<div><span class="label">${label}</span><b class="${cls}">${value}</b></div>`;
+    const slowest = p ? Math.min(...p.corners.map((cn) => cn.kmh)) : 0;
+    const rows = p
+      ? p.corners.map((cn, i) => `<tr><td class="cn">${cn.n}</td><td>${names[i] ? esc(names[i]) : ''}</td><td class="r${cn.kmh === slowest ? ' slow' : ''}">${cn.kmh}</td><td class="k">${cn.kind}</td></tr>`).join('')
+      : '';
+    const tgt = c ? raceTarget(c) : null;
+    const mate = c ? tgt.mate : s.lineup.find((d) => d.teamId === s.team && d.id !== 'you');
+    const level = s.difficulty === 'impossible' ? 'hard' : s.difficulty;
+    $('#circuit-body').innerHTML = `
+      <div class="plate-col">
+        <header class="plate-head">
+          <button class="sq" data-act="circuit-back" aria-label="Back">‹</button>
+          <div class="ph-title">
+            <span class="label">Round ${s.round + 1} of ${ROUNDS}${c ? ` · ${yearOf(c)}` : ''} · ${esc(teamById(s.team).name)}</span>
+            <b class="ph-big">${esc(def.name)}</b>
+            <span class="ph-sub">${esc(def.gp)}${def.country !== def.name ? ` · ${esc(def.country)}` : ''}</span>
+          </div>
+        </header>
+        <div class="datastrip">
+          ${cell('Length', `${def.lengthKm.toFixed(2)} km`)}
+          ${cell('Corners', p ? p.turns : '–')}
+          ${cell('Flat out', p ? `${p.flat}% of a lap` : '–')}
+          ${cell(`Your best${arcade ? '' : ' · off'}`, lap && lap.bestLap ? formatTime(lap.bestLap) : '–:––.–––', lap && lap.bestLap ? 'pb' : '')}
+          ${cell('Best finish', rec && rec.bestPos ? `P${rec.bestPos}` : '–')}
+        </div>
+        <div class="plate plate-big">${p ? plateSVG(def.id, { title: def.name, labels }) : ''}</div>
+      </div>
+      <aside class="circuit-side">
+        <div class="card">
+          <span class="label">Corners · km/h on the racing line</span>
+          <table class="corner-list">${rows}</table>
+        </div>
+        <div class="card">
+          <span class="label">This weekend</span>
+          <p class="memo">${s.laps} laps · ${level} rivals · Arcade ${arcade ? 'on' : 'off'}<br>${c ? `Target P${tgt.pos} or better · beat ${esc(tgt.mate.code)} (${rating(tgt.mate)})` : mate ? `Teammate ${esc(mate.name)}` : ''}</p>
+        </div>
+        <div class="menu">
+          <button class="btn primary" data-act="circuit-go" data-primary><span>Qualifying</span><small>out-lap, then one flying lap</small></button>
+        </div>
+      </aside>`;
+    show('circuit');
+  }
+
   // ---------- the career's paper (story.js) ----------
 
   const bar = (v, lo, cls = '') => `<s class="${cls}" style="--v:${Math.max(0.06, Math.min(1, (v - lo) / (1 - lo))).toFixed(2)}"></s>`;
@@ -1225,15 +1298,17 @@ export function createUI(root, h) {
       updateTeamDone();
       return;
     }
-    const tabBtn = e.target.closest('#standings-tab button');
+    const tabBtn = e.target.closest('.standings-tab button');
     if (tabBtn) {
       h.click();
       standingsTab = tabBtn.dataset.tab;
       const cc = current === 'career' ? currentCareer() : null;
       const sn = cc ? cc.season : currentSeason();
       if (sn) {
-        root.querySelectorAll('#standings-tab button').forEach((b) => b.classList.toggle('on', b.dataset.tab === standingsTab));
-        $('#standings-table').innerHTML = standingsContent(sn);
+        // (The season and the career screens both have these tabs: only this screen's.)
+        const scope = tabBtn.closest('.screen');
+        scope.querySelectorAll('.standings-tab button').forEach((b) => b.classList.toggle('on', b.dataset.tab === standingsTab));
+        scope.querySelector('.standings-table').innerHTML = standingsContent(sn);
       }
       return;
     }
@@ -1293,7 +1368,12 @@ export function createUI(root, h) {
     else if (act === 'team') openTeam();
     else if (act === 'season') openSeason();
     else if (act === 'season-start') h.onSeasonStart({ laps: seasonSetup.laps, difficulty: seasonSetup.difficulty, arcade: seasonSetup.arcade, team: save.settings.team || TEAMS[0].id, seat: save.settings.seat });
-    else if (act === 'season-race') h.onSeasonRace();
+    else if (act === 'season-race') {
+      const wk = h.weekend('season');
+      if (wk && wk.grid) h.onSeasonRace();
+      else openCircuit('season');
+    } else if (act === 'circuit-go') (circuitKind === 'career' ? h.onCareerRace() : h.onSeasonRace());
+    else if (act === 'circuit-back') (circuitKind === 'career' ? openCareer() : openSeason());
     else if (act === 'quali-race') h.onQualiRace();
     else if (act === 'season-continue') h.onSeasonContinue();
     else if (act === 'report' && lastReport) showReport(lastReport);
@@ -1302,7 +1382,11 @@ export function createUI(root, h) {
     else if (act === 'career') openCareer();
     else if (act === 'career-start') h.onCareerStart({ laps: careerSetup.laps, difficulty: careerSetup.difficulty, arcade: careerSetup.arcade });
     else if (act === 'career-sign') h.onCareerSign(btn.dataset.team);
-    else if (act === 'career-race') h.onCareerRace();
+    else if (act === 'career-race') {
+      const wk = h.weekend('career');
+      if (wk && wk.grid) h.onCareerRace();
+      else openCircuit('career');
+    }
     else if (act === 'career-retire') {
       const b = $('#btn-retire span');
       if (Date.now() - retireArmed < 3000) {
@@ -1401,6 +1485,9 @@ export function createUI(root, h) {
         e.preventDefault();
         btn.click();
       }
+    } else if (e.code === 'Escape' && current === 'circuit') {
+      if (circuitKind === 'career') openCareer();
+      else openSeason();
     } else if (e.code === 'Escape' && (current === 'setup' || current === 'settings' || current === 'team' || current === 'season')) {
       show('title');
     } else if (current === 'setup' && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) {
@@ -1428,6 +1515,7 @@ export function createUI(root, h) {
     showResults,
     showReport,
     showWinter,
+    openCircuit,
     openCareer,
     showQuali,
     showChallenge,

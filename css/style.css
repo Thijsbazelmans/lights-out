@@ -3,7 +3,7 @@
    circuit plate and the career's paper; pause and results are cards). The
    race view's touch controls keep the dark look. */
 :root {
-  --build: "43"; /* must match BUILD in js/main.js */
+  --build: "44"; /* must match BUILD in js/main.js */
   --asphalt: #0d1016;
   --panel: rgba(13, 16, 23, 0.9);
   --panel-solid: #131822;
@@ -316,6 +316,19 @@ html.swap-controls .pause-btn {
   pointer-events: none;
   color: var(--ink);
   --rail: max(320px, min(400px, 45vw));
+  /* Side gutters: clear of a phone's camera and speaker when it's held
+     sideways (the safe area), and never right at the edge. --gut: the
+     wider of the two, for things centred on the screen. */
+  --gut-l: max(16px, calc(env(safe-area-inset-left, 0px) + 10px));
+  --gut-r: max(16px, calc(env(safe-area-inset-right, 0px) + 10px));
+  --gut: max(var(--gut-l), var(--gut-r));
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  #ui {
+    --gut-l: max(30px, calc(env(safe-area-inset-left, 0px) + 10px));
+    --gut-r: max(30px, calc(env(safe-area-inset-right, 0px) + 10px));
+  }
 }
 
 .screen {
@@ -345,9 +358,10 @@ html.swap-controls .pause-btn {
   flex-direction: column;
   gap: 16px;
   padding-block: max(16px, calc(env(safe-area-inset-top, 0px) + 12px)) max(16px, calc(env(safe-area-inset-bottom, 0px) + 12px));
-  padding-left: max(18px, calc(env(safe-area-inset-left, 0px) + 12px));
+  padding-left: var(--gut-l);
   padding-right: 18px;
   border-right: 1.5px solid var(--ink);
+  overflow-x: hidden;
 }
 
 @media (max-width: 640px) {
@@ -381,7 +395,7 @@ html.swap-controls .pause-btn {
   top: max(14px, env(safe-area-inset-top, 0px));
   bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 18px);
   left: calc(var(--rail) + 14px);
-  right: max(14px, env(safe-area-inset-right, 0px));
+  right: var(--gut-r);
   border: 1.5px solid var(--ink);
   box-shadow: 0 0 0 100vmax var(--paper);
   pointer-events: none;
@@ -1066,8 +1080,8 @@ button:focus-visible {
   gap: 16px;
   box-sizing: border-box;
   padding-block: max(12px, calc(env(safe-area-inset-top, 0px) + 8px)) max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px));
-  padding-left: max(16px, calc(env(safe-area-inset-left, 0px) + 10px));
-  padding-right: max(16px, calc(env(safe-area-inset-right, 0px) + 10px));
+  padding-left: var(--gut-l);
+  padding-right: var(--gut-r);
 }
 
 .plate-col {
@@ -1557,7 +1571,7 @@ button:focus-visible {
 .modal {
   pointer-events: auto;
   touch-action: pan-y;
-  width: min(540px, calc(100% - 28px));
+  width: min(540px, calc(100% - 2 * var(--gut)));
   max-height: calc(100% - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
   overflow-y: auto;
@@ -1648,7 +1662,7 @@ button:focus-visible {
 
 /* Results and qualifying: a timing sheet with your race beside it. */
 .modal.tsheet {
-  width: min(940px, calc(100% - 24px));
+  width: min(940px, calc(100% - 2 * var(--gut)));
   height: min(600px, calc(100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   overflow: hidden;
   padding: 12px 14px;
@@ -1809,8 +1823,8 @@ button:focus-visible {
   gap: 14px;
   box-sizing: border-box;
   padding-block: max(12px, calc(env(safe-area-inset-top, 0px) + 8px)) max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px));
-  padding-left: max(14px, calc(env(safe-area-inset-left, 0px) + 10px));
-  padding-right: max(14px, calc(env(safe-area-inset-right, 0px) + 10px));
+  padding-left: var(--gut-l);
+  padding-right: var(--gut-r);
   background: var(--paper-3);
 }
 
@@ -2285,7 +2299,7 @@ button:focus-visible {
   }
 }
 
-#standings-tab button {
+.standings-tab button {
   min-width: 0;
   padding: 4px 2px;
   font-size: 12px;
@@ -2304,4 +2318,145 @@ button:focus-visible {
 
 .challenge-box .btn:not(.small) small {
   text-align: left;
+}
+
+/* Every pane scrolls up and down only: nothing in it is wider than it. */
+.modal,
+.form-col,
+.ts-table,
+.ts-side,
+.paper-news,
+.debrief {
+  overflow-x: hidden;
+}
+
+.ts-side .btn > span,
+.debrief .btn > span,
+.form-col .btn > span {
+  white-space: normal;
+}
+
+.sheet-table {
+  table-layout: auto;
+}
+
+.sheet-table .tm {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 960px) {
+  .sheet-table .nm {
+    display: none;
+  }
+  .sheet-table td,
+  .sheet-table th {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+
+.ratings td:first-child {
+  white-space: normal;
+}
+
+/* ---------- the weekend's circuit (season and career) ---------- */
+
+.ph-big {
+  font: italic 900 clamp(22px, 3.6vw, 34px) / 1 var(--font-poster);
+  font-stretch: 125%;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plate-big {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.circuit-side {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.circuit-side > * {
+  flex-shrink: 0;
+}
+
+.circuit-side .menu {
+  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  padding: 6px 0 2px;
+  background: var(--paper);
+  box-shadow: 0 -6px 8px -6px rgba(26, 23, 20, 0.25);
+}
+
+.corner-list {
+  width: 100%;
+  border-collapse: collapse;
+  font: 500 10.5px var(--font-data);
+}
+
+.corner-list td {
+  padding: 2.5px 4px 2.5px 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+.corner-list .cn {
+  font-weight: 700;
+  white-space: nowrap;
+  width: 1%;
+}
+
+.corner-list .r {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.corner-list .slow {
+  color: var(--red-ink);
+  font-weight: 700;
+}
+
+.corner-list .k {
+  color: var(--ink-2);
+  white-space: nowrap;
+  width: 1%;
+  padding-left: 6px;
+  padding-right: 0;
+}
+
+@media (max-height: 430px) {
+  .circuit-side .btn small,
+  .form-col .btn.go small {
+    display: none;
+  }
+}
+
+@media (min-width: 1100px) and (min-height: 600px) {
+  .corner-list,
+  .circuit-side .memo {
+    font-size: 12.5px;
+  }
+}
+
+/* The way on (Continue, Team debrief...) stays in view at the bottom of its
+   column; what's above it scrolls. */
+.ts-side .menu,
+.debrief .menu {
+  position: sticky;
+  bottom: 0;
+  padding-top: 6px;
+  padding-bottom: 2px;
+  background: var(--paper);
+  box-shadow: 0 -6px 8px -6px rgba(26, 23, 20, 0.25);
 }
