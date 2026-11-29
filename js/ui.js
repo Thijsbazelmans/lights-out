@@ -30,11 +30,9 @@ export function createUI(root, h) {
   <section class="screen rail" data-screen="title" hidden>
     <div class="sheet">
       <header class="titleblock">
-        <div class="tb-main">
-          <h1 class="logo">Lights Out</h1>
+        <h1 class="logo">Lights Out</h1>
+        <div class="tb-foot">
           <p class="tag">The arcade grand prix</p>
-        </div>
-        <div class="tb-side">
           <div class="gantry" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
           <span class="tb-build">Build ${esc(h.build || '')}</span>
         </div>
@@ -393,7 +391,7 @@ export function createUI(root, h) {
       cell('Length', `${def.lengthKm.toFixed(2)} km`),
       cell('Corners', p ? p.turns : '–'),
       cell('Flat out', p ? `${p.flat}% of a lap` : '–'),
-      cell(`Your best${save.settings.arcade === false ? ' · off' : ''}`, lap && lap.bestLap ? formatTime(lap.bestLap) : '–:––.–––', lap && lap.bestLap ? 'pb' : ''),
+      cell('Best lap', lap && lap.bestLap ? formatTime(lap.bestLap) : '–:––.–––', lap && lap.bestLap ? 'pb' : ''), // (in the Arcade mode you're in)
       setupMode === 'trial' ? cell('Ghost', lap && lap.ghost ? 'saved' : 'none yet') : cell('Best finish', r && r.bestPos ? `P${r.bestPos}` : '–'),
     ].join('');
     $('#tc-plate').innerHTML = p ? `${plateSVG(def.id, { title: def.name })}${cornerLegend(p)}` : '';
@@ -585,8 +583,8 @@ export function createUI(root, h) {
         </div>
         ${
           wk && wk.grid
-            ? `<button class="btn primary" data-act="season-race" data-primary><span>Race round ${s.round + 1}</span><small>you start P${wk.pos}</small></button>`
-            : `<button class="btn primary" data-act="season-race" data-primary><span>Qualifying</span><small>round ${s.round + 1} · out-lap, then one flying lap</small></button>`
+            ? `<button class="btn primary stack" data-act="season-race" data-primary><span>Race · round&nbsp;${s.round + 1}</span><small>you start P${wk.pos}</small></button>`
+            : `<button class="btn primary stack" data-act="season-race" data-primary><span>Qualifying · round&nbsp;${s.round + 1}</span><small>out-lap, then one flying lap</small></button>`
         }
         ${
           last
@@ -686,8 +684,8 @@ export function createUI(root, h) {
         <p class="hint news-line">Team target: P${tgt.pos} or better, and beat ${esc(tgt.mate.name)} (rated ${rating(tgt.mate)}).</p>
         ${
           wk && wk.grid
-            ? `<button class="btn primary" data-act="career-race" data-primary><span>Race round ${s.round + 1}</span><small>you start P${wk.pos}</small></button>`
-            : `<button class="btn primary" data-act="career-race" data-primary><span>Qualifying</span><small>round ${s.round + 1} · out-lap, then one flying lap</small></button>`
+            ? `<button class="btn primary stack" data-act="career-race" data-primary><span>Race · round&nbsp;${s.round + 1}</span><small>you start P${wk.pos}</small></button>`
+            : `<button class="btn primary stack" data-act="career-race" data-primary><span>Qualifying · round&nbsp;${s.round + 1}</span><small>out-lap, then one flying lap</small></button>`
         }
         ${last ? `<p class="hint">Last race: P${last.playerPos} in the ${esc(last.track.gp)}. You're P${me.pos} in the Drivers' · targets met ${met} of ${c.targets.length}.</p>` : `<p class="hint">Your car is ${tgt.rank} of ${TEAMS.length} on the grid. A target met: +${CAREER.pos}, beating your teammate: +${CAREER.mate}, a miss: −${CAREER.miss}; podiums and wins count extra.</p>`}
         ${standingsBlock(s)}
@@ -1170,7 +1168,7 @@ export function createUI(root, h) {
           ${cell('Length', `${def.lengthKm.toFixed(2)} km`)}
           ${cell('Corners', p ? p.turns : '–')}
           ${cell('Flat out', p ? `${p.flat}% of a lap` : '–')}
-          ${cell(`Your best${arcade ? '' : ' · off'}`, lap && lap.bestLap ? formatTime(lap.bestLap) : '–:––.–––', lap && lap.bestLap ? 'pb' : '')}
+          ${cell('Best lap', lap && lap.bestLap ? formatTime(lap.bestLap) : '–:––.–––', lap && lap.bestLap ? 'pb' : '')}
           ${cell('Best finish', rec && rec.bestPos ? `P${rec.bestPos}` : '–')}
         </div>
         <div class="plate plate-big">${p ? plateSVG(def.id, { title: def.name, labels }) : ''}</div>
@@ -1185,7 +1183,7 @@ export function createUI(root, h) {
           <p class="memo">${s.laps} laps · ${level} rivals · Arcade ${arcade ? 'on' : 'off'}<br>${c ? `Target P${tgt.pos} or better · beat ${esc(tgt.mate.code)} (${rating(tgt.mate)})` : mate ? `Teammate ${esc(mate.name)}` : ''}</p>
         </div>
         <div class="menu">
-          <button class="btn primary" data-act="circuit-go" data-primary><span>Qualifying</span><small>out-lap, then one flying lap</small></button>
+          <button class="btn primary stack" data-act="circuit-go" data-primary><span>Qualifying · round&nbsp;${s.round + 1}</span><small>out-lap, then one flying lap</small></button>
         </div>
       </aside>`;
     show('circuit');

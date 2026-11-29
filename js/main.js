@@ -20,7 +20,7 @@ import { raceReport, winterReport } from './story.js';
 import { POINTS, ROUNDS, abandonSeason, currentSeason, isComplete, nextTrack, playerStanding, recordRound, seasonCars, standings, startSeason, teamStanding } from './season.js';
 
 // Bump together with --build in css/style.css and CACHE in sw.js.
-const BUILD = '44';
+const BUILD = '45';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -743,15 +743,17 @@ function frameEvery() {
   return Math.max(1, Math.round(1 / (racing ? 60 : 30) / screenGap));
 }
 
-// Under the frame round the menu race: where it is and who's leading.
+// Under the frame round the menu replay: where it is and the car the camera
+// follows (the camera hops between places, so name the one on screen).
 let captionT = 1;
+let railRight = null; // where the menu sheet ends (the replay is centred in what's left)
 function liveCaption() {
+  const sheet = document.querySelector('#ui .screen:not([hidden]) .sheet');
+  railRight = sheet ? sheet.getBoundingClientRect().right : null;
   const a = state.attract;
-  if (state.race || !a || !ui.current) return;
-  const lead = a.order && a.order[0];
-  const s = currentSeason();
-  const next = s && !isComplete(s) ? `next: round ${s.round + 1} · ${nextTrack(s).name}` : `${a.track.def.gp}`;
-  ui.setLiveCaption(`Fig. 1 — ${a.track.def.name}${lead ? ` · ${lead.code} leads` : ''}`, next);
+  if (state.race || !a || !ui.current || !a.order || !a.order.length) return;
+  const car = a.order[Math.min(state.focusIdx, a.order.length - 1)];
+  ui.setLiveCaption(`Fig. 1 — ${a.track.def.name} · following ${car.code}${car.pos === 1 ? ', the leader' : ` in P${car.pos}`}`, '');
 }
 
 function frame(now) {
@@ -771,7 +773,7 @@ function frame(now) {
     return;
   }
   captionT += gap;
-  if (captionT > 1) {
+  if (captionT > 0.25) {
     captionT = 0;
     liveCaption();
   }
@@ -843,7 +845,7 @@ function render(dt, input) {
       boost: focus.boost > 0,
       zoomMul: racing ? 1 : 0.85,
       rate: racing && r.phase === 'intro' ? 0.6 : 1,
-      anchorX: menuRail ? (Math.min(400, W * 0.45) + W) / 2 : null,
+      anchorX: menuRail ? ((railRight || Math.min(400, W * 0.45)) + W) / 2 : null,
       anchorY: menuSheetBottom ? H * 0.2 : null,
     });
     if (r.shake > 0) {

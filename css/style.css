@@ -3,7 +3,7 @@
    circuit plate and the career's paper; pause and results are cards). The
    race view's touch controls keep the dark look. */
 :root {
-  --build: "44"; /* must match BUILD in js/main.js */
+  --build: "45"; /* must match BUILD in js/main.js */
   --asphalt: #0d1016;
   --panel: rgba(13, 16, 23, 0.9);
   --panel-solid: #131822;
@@ -322,6 +322,8 @@ html.swap-controls .pause-btn {
   --gut-l: max(16px, calc(env(safe-area-inset-left, 0px) + 10px));
   --gut-r: max(16px, calc(env(safe-area-inset-right, 0px) + 10px));
   --gut: max(var(--gut-l), var(--gut-r));
+  /* The menu sheet is wider by the camera's safe area, so what's on it keeps its room. */
+  --rail-w: calc(var(--rail) + max(0px, env(safe-area-inset-left, 0px) - 6px));
 }
 
 @media (pointer: coarse) and (orientation: landscape) {
@@ -349,7 +351,7 @@ html.swap-controls .pause-btn {
   pointer-events: auto;
   touch-action: pan-y;
   -webkit-user-select: none;
-  width: var(--rail);
+  width: var(--rail-w);
   height: 100%;
   box-sizing: border-box;
   overflow-y: auto;
@@ -394,7 +396,7 @@ html.swap-controls .pause-btn {
   position: absolute;
   top: max(14px, env(safe-area-inset-top, 0px));
   bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 18px);
-  left: calc(var(--rail) + 14px);
+  left: calc(var(--rail-w) + 14px);
   right: var(--gut-r);
   border: 1.5px solid var(--ink);
   box-shadow: 0 0 0 100vmax var(--paper);
@@ -478,25 +480,21 @@ html.swap-controls .pause-btn {
 
 /* ---------- the title block (home) ---------- */
 
+/* The name across the top (sized to fit the sheet: container units), the
+   tag, the lights and the build underneath. */
 .titleblock {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
   border: 1.5px solid var(--ink);
   background: var(--paper);
 }
 
-.tb-main {
-  padding: 9px 12px 10px;
-  border-right: 1px solid var(--ink);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
 .logo {
   margin: 0;
-  font: italic 900 clamp(24px, 3.4vw, 31px) / 0.88 var(--font-poster);
+  padding: 9px 12px 7px;
+  font: italic 900 clamp(22px, 3.4vw, 32px) / 0.9 var(--font-poster);
+  font-size: clamp(22px, 10.6cqw, 36px);
   font-stretch: 125%;
   letter-spacing: -0.01em;
   text-transform: uppercase;
@@ -505,21 +503,25 @@ html.swap-controls .pause-btn {
   white-space: nowrap;
 }
 
+.tb-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px 6px;
+  border-top: 1px solid var(--ink);
+}
+
 .tag {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font: 700 8.5px var(--font-data);
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--navy);
-}
-
-.tb-side {
-  padding: 9px 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tb-build {
@@ -2459,4 +2461,74 @@ button:focus-visible {
   padding-bottom: 2px;
   background: var(--paper);
   box-shadow: 0 -6px 8px -6px rgba(26, 23, 20, 0.25);
+}
+
+/* Phones held sideways: the home menu fits the screen without scrolling to
+   the scores (the driving notes come after). */
+@media (max-height: 430px) {
+  .sheet {
+    gap: 8px;
+  }
+  .logo {
+    padding: 7px 12px 5px;
+  }
+  .tb-foot {
+    padding: 4px 12px 5px;
+  }
+  .contents .row {
+    min-height: 32px;
+    padding: 6px 12px;
+  }
+  .contents .row.primary {
+    min-height: 38px;
+  }
+  .contents .row span {
+    font-size: 15px;
+  }
+  .contents .row.primary span {
+    font-size: 17px;
+  }
+  .stats div {
+    padding: 3px 10px 4px;
+  }
+  .stats dd {
+    font-size: 15px;
+  }
+}
+
+/* A button that says what it is on the first line and what happens under it. */
+.btn.stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.btn.stack small {
+  text-align: left;
+  display: block !important;
+}
+
+/* Data strip values may take a second line rather than being cut off. */
+.datastrip b {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.15;
+}
+
+@media (max-height: 430px) {
+  .tb-build {
+    display: none;
+  }
+}
+
+.circuit-side .btn > span,
+.season .btn > span,
+.sheet .btn.stack > span {
+  white-space: normal;
+}
+
+.btn.stack.primary {
+  font-size: 15px;
+  font-stretch: 108%;
 }
