@@ -3,7 +3,7 @@
    circuit plate and the career's paper; pause and results are cards). The
    race view's touch controls keep the dark look. */
 :root {
-  --build: "46"; /* must match BUILD in js/main.js */
+  --build: "47"; /* must match BUILD in js/main.js */
   --asphalt: #0d1016;
   --panel: rgba(13, 16, 23, 0.9);
   --panel-solid: #131822;

@@ -31,6 +31,17 @@ const FIRST_YEAR = 2026; // the calendar year of career year 1
 // its position targets. Up to `offers` teams make an offer.
 export const CAREER = { start: 20, pos: 1, mate: 1, miss: 1, podium: 1, win: 2, top: 3, topRep: 75, mid: 4, midRep: 45, keep: 0.5, offers: 3 };
 
+// The rivals' level in a career (build 47, the owner's idea): no Easy /
+// Normal / Hard to pick; the field sits on the sliding scale (util.js
+// levelRow: 0 Easy, 1 Normal, 2 Hard, up to `max`) and moves after every
+// race by how you did against what your car should manage: `step` × your
+// result against the team's target (`places` places better = +1), plus,
+// for a win, the margin to second per lap over `winGap` seconds; capped at
+// ±1, nothing for a retirement. Starts at `start`. Never shown: you can't go
+// from a back-row car to winning everything in one year, you have to get
+// better. (Normal to Hard is about 3% of lap time.)
+export const PACE = { start: 1, step: 0.07, places: 8, winGap: 1.2, min: 0.2, max: 2.6 };
+
 // The drivers' winters. `grow`: rating change a year by age (up to that age),
 // ±`noise`; `h2h`: × (share of races ahead of the teammate − 0.5); ratings
 // stay within `floor`..1. Retirement: from `oldAge` (chance `old`), from
@@ -75,6 +86,8 @@ export const rating = (d) => Math.round(d.skill * 100);
 export function currentCareer() {
   const c = save.career;
   if (c && c.version === 1) upgrade(c);
+  // (Careers from before the sliding scale start where their level was.)
+  if (c && c.version === VERSION && typeof c.pace !== 'number') c.pace = { easy: 0, normal: 1, hard: 2 }[c.difficulty] ?? PACE.start;
   return c && c.version === VERSION ? c : null;
 }
 
@@ -193,13 +206,14 @@ export function interest(c) {
   };
 }
 
-export function startCareer({ laps, difficulty, arcade = true }) {
+export function startCareer({ laps, arcade = true }) {
   const ranks = carRanks(null);
   const { drivers, seats } = firstDrivers();
   const c = {
     version: VERSION,
     laps,
-    difficulty,
+    difficulty: 'normal', // (the season's label; the rivals follow `pace`)
+    pace: PACE.start, // where the rivals are on the sliding scale (PACE)
     arcade: arcade !== false,
     year: 1,
     rep: CAREER.start,
@@ -430,8 +444,9 @@ export function raceTarget(c) {
 }
 
 // After a race (rows: the results, fastest first, as Race.buildResults):
-// how you did against the target, and what it did to your reputation.
-export function afterRace(c, rows, target) {
+// how you did against the target, and what it did to your reputation (and,
+// quietly, to the rivals' level: PACE).
+export function afterRace(c, rows, target, laps = 0) {
   const C = CAREER;
   const me = rows.findIndex((r) => r.isPlayer);
   const mateAt = target.mate ? rows.findIndex((r) => r.driver === target.mate.id) : -1;
@@ -444,6 +459,12 @@ export function afterRace(c, rows, target) {
   else if (!dnf && pos <= 3) d += C.podium;
   const before = c.rep;
   c.rep = Math.max(0, Math.min(100, c.rep + d));
+  if (!dnf) {
+    let p = (target.pos - pos) / PACE.places;
+    if (pos === 1 && rows[1] && !rows[1].dnf && laps > 0 && Number.isFinite(rows[1].time - rows[0].time)) p += (rows[1].time - rows[0].time) / laps / PACE.winGap;
+    p = Math.max(-1, Math.min(1, p));
+    c.pace = Math.round(Math.max(PACE.min, Math.min(PACE.max, (c.pace ?? PACE.start) + PACE.step * p)) * 1000) / 1000;
+  }
   c.targets.push({ pos, target: target.pos, metPos, beatMate });
   save.write();
   return { pos, dnf, target: target.pos, metPos, beatMate, mate: target.mate, rep: c.rep, change: c.rep - before };

@@ -599,7 +599,7 @@ export function createUI(root, h) {
 
   // ---------- career (career.js) ----------
 
-  const careerSetup = { laps: 5, difficulty: save.settings.difficulty, arcade: save.settings.arcade !== false };
+  const careerSetup = { laps: 5, arcade: save.settings.arcade !== false }; // (no rivals level: a career's field follows your results, career.js PACE)
   let retireArmed = 0;
 
   function refreshCareerSegs() {
@@ -636,10 +636,6 @@ export function createUI(root, h) {
           <div class="opt">
             <span class="label">Laps per race</span>
             <div class="seg" data-career="laps"><button data-val="5">5</button><button data-val="8">8</button><button data-val="12">12</button></div>
-          </div>
-          <div class="opt">
-            <span class="label">Rivals</span>
-            <div class="seg" data-career="difficulty"><button data-val="easy">Easy</button><button data-val="normal">Normal</button><button data-val="hard">Hard</button></div>
           </div>
           <div class="opt">
             <span class="label">Arcade</span>
@@ -1180,7 +1176,7 @@ export function createUI(root, h) {
         </div>
         <div class="card">
           <span class="label">This weekend</span>
-          <p class="memo">${s.laps} laps · ${level} rivals · Arcade ${arcade ? 'on' : 'off'}<br>${c ? `Target P${tgt.pos} or better · beat ${esc(tgt.mate.code)} (${rating(tgt.mate)})` : mate ? `Teammate ${esc(mate.name)}` : ''}</p>
+          <p class="memo">${s.laps} laps${c ? '' : ` · ${level} rivals`} · Arcade ${arcade ? 'on' : 'off'}<br>${c ? `Target P${tgt.pos} or better · beat ${esc(tgt.mate.code)} (${rating(tgt.mate)})` : mate ? `Teammate ${esc(mate.name)}` : ''}</p>
         </div>
         <div class="menu">
           <button class="btn primary stack" data-act="circuit-go" data-primary><span>Qualifying · round&nbsp;${s.round + 1}</span><small>out-lap, then one flying lap</small></button>
@@ -1378,7 +1374,7 @@ export function createUI(root, h) {
     else if (act === 'winter-done') h.onWinterDone();
     else if (act === 'season-new') h.onSeasonAbandon();
     else if (act === 'career') openCareer();
-    else if (act === 'career-start') h.onCareerStart({ laps: careerSetup.laps, difficulty: careerSetup.difficulty, arcade: careerSetup.arcade });
+    else if (act === 'career-start') h.onCareerStart({ laps: careerSetup.laps, arcade: careerSetup.arcade });
     else if (act === 'career-sign') h.onCareerSign(btn.dataset.team);
     else if (act === 'career-race') {
       const wk = h.weekend('career');

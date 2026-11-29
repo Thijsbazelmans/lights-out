@@ -7,7 +7,7 @@
 
 import { Car } from './car.js';
 import { AIDriver } from './ai.js';
-import { rand } from './util.js';
+import { levelRow, rand } from './util.js';
 
 // Timing points per lap (gaps, the live delta, the provisional position).
 export const SPLITS = 40;
@@ -52,7 +52,7 @@ const H = 1 / 120; // the race's physics step
 export class QualiSim {
   constructor(track, entries, difficulty = 'normal', arcade = true) {
     this.track = track;
-    this.push = arcade ? QUALI.push[difficulty] || QUALI.push.normal : [1, 1];
+    this.push = arcade ? levelRow(QUALI.push, difficulty) : [1, 1];
     this.events = [];
     this.runs = entries.map((e) => this.start(e));
     this.done = !this.runs.length;

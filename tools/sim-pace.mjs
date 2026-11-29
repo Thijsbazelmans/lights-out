@@ -7,6 +7,7 @@
 //   node tools/sim-pace.mjs hard-off all                 (with Arcade off: DIFFICULTY_OFF)
 //   node tools/sim-pace.mjs hard all 3 --vs before.txt   (% change per circuit, and on average)
 //   SET=power=1.03,grip=1.15 node tools/sim-pace.mjs hard monza,suzuka
+//   node tools/sim-pace.mjs 1.5-off monza          (a point on the sliding scale)
 //
 // SET overrides that difficulty's DIFFICULTY values for the run (also
 // from/full for DOWNFORCE, push0/push1 for QUALI.push).
@@ -23,7 +24,8 @@ const args = process.argv.slice(2);
 const vsAt = args.indexOf('--vs');
 const vs = vsAt >= 0 ? args.splice(vsAt, 2)[1] : null;
 const [level = 'normal', idsArg = 'all', lapsArg = '3'] = args;
-const [difficulty, off] = level.split('-');
+const [levelName, off] = level.split('-');
+const difficulty = /^[\d.]+$/.test(levelName) ? Number(levelName) : levelName; // a number: the sliding scale (0 Easy, 1 Normal, 2 Hard)
 const arcade = off !== 'off';
 const ids = idsArg === 'all' ? ALL_REAL.map((d) => d.id) : idsArg.split(',');
 const laps = Number(lapsArg);

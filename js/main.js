@@ -20,7 +20,7 @@ import { raceReport, winterReport } from './story.js';
 import { POINTS, ROUNDS, abandonSeason, currentSeason, isComplete, nextTrack, playerStanding, recordRound, seasonCars, standings, startSeason, teamStanding } from './season.js';
 
 // Bump together with --build in css/style.css and CACHE in sw.js.
-const BUILD = '46';
+const BUILD = '47';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -379,7 +379,8 @@ function startSeasonRace() {
   const c = state.seasonKind === 'career' ? currentCareer() : null;
   state.careerTarget = c ? raceTarget(c) : null;
   const wk = weekendFor(s);
-  const base = { trackId: nextTrack(s).id, laps: s.laps, difficulty: s.difficulty, arcade: s.arcade !== false, team: s.team, seat: s.seat, form: wk.form };
+  // (A career's rivals are on the sliding scale, where your results put them.)
+  const base = { trackId: nextTrack(s).id, laps: s.laps, difficulty: c ? c.pace : s.difficulty, arcade: s.arcade !== false, team: s.team, seat: s.seat, form: wk.form };
   if (wk.grid) launch({ ...base, mode: 'season', grid: wk.grid });
   else launch({ ...base, mode: 'quali', field: wk.field });
 }
@@ -399,7 +400,7 @@ function launch({ mode, trackId, laps, difficulty, arcade = true, team, seat, gr
   const withCar = (d) => (cars && cars[d.teamId] ? { ...d, car: cars[d.teamId], team: { ...d.team, car: cars[d.teamId] } } : d);
   // A career's year has its own line-up: who drives where, and how good they are now.
   const career = (mode === 'season' || mode === 'quali') && state.seasonKind === 'career' ? currentCareer() : null;
-  state.meta = `${mode === 'quali' || mode === 'raceQuali' ? 'qualifying' : `${laps} laps`} · ${lv.difficulty} · arcade ${lv.arcade ? 'on' : 'off'}`;
+  state.meta = `${mode === 'quali' || mode === 'raceQuali' ? 'qualifying' : `${laps} laps`}${typeof lv.difficulty === 'string' ? ` · ${lv.difficulty}` : ''} · arcade ${lv.arcade ? 'on' : 'off'}`;
   state.race = new Race({
     track,
     mode: mode === 'season' ? 'race' : mode === 'raceQuali' ? 'quali' : mode,
@@ -416,7 +417,7 @@ function launch({ mode, trackId, laps, difficulty, arcade = true, team, seat, gr
     challenge,
     pitOrder: (mode === 'season' || mode === 'quali') && activeSeason() ? activeSeason().pitOrder || null : null,
     // The racing line on the road: in qualifying, and in races on Easy.
-    showLine: mode === 'quali' || mode === 'raceQuali' || (lv.difficulty === 'easy' && mode !== 'trial'),
+    showLine: mode === 'quali' || mode === 'raceQuali' || ((lv.difficulty === 'easy' || (typeof lv.difficulty === 'number' && lv.difficulty < 0.5)) && mode !== 'trial'),
   });
   if (PHONE) {
     state.race.particles.max = phoneParticles();
@@ -703,7 +704,7 @@ function showResults(r) {
     // The career: the team's target for this race, and your reputation.
     const c = state.seasonKind === 'career' ? currentCareer() : null;
     if (c && state.careerTarget) {
-      career = afterRace(c, res.rows, state.careerTarget);
+      career = afterRace(c, res.rows, state.careerTarget, res.laps);
       report = raceReport({ c, res, def: r.track.def, t: career, grid: r.fromGrid ? p.gridPos : null, before: before ? before.pos : null, stops: res.playerStops, fieldStop: res.fieldStop });
       if (isComplete(s)) endOfYear(c);
     }

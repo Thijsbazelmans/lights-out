@@ -11,7 +11,7 @@
 
 import { PHYS } from './car.js';
 import { TEAMS } from './data/teams.js';
-import { clamp, rand, wrapAngle } from './util.js';
+import { clamp, levelRow, rand, wrapAngle } from './util.js';
 
 // Driving in the pit lane (px/s, px/s²): the speed limit, how hard cars
 // brake down to it and into the box, how quickly they pull away (`out`:
@@ -432,7 +432,7 @@ export class Pits {
       this.race.out.push({ t: 'pitStop' });
     } else {
       const D = this.race.difficulty;
-      const [a, b] = AI_STOP[D] || AI_STOP.normal;
+      const [a, b] = levelRow(AI_STOP, D);
       let stand = rand(a, b);
       if (Math.random() < AI_STOP.slowChance) stand += rand(...AI_STOP.slow);
       s.service = Math.max(stand, s.wingNeed + 0.8);
@@ -488,7 +488,7 @@ export class Pits {
       car.stopWaits = car.stopWaits || [];
       car.stopWaits.push({ traffic, wing });
       const own = standing - traffic - wing;
-      const [lo, hi] = AI_STOP[this.race.difficulty] || AI_STOP.normal;
+      const [lo, hi] = levelRow(AI_STOP, this.race.difficulty);
       const great = own < (lo + hi) / 2;
       const slow = own > hi + AI_STOP.slowOver;
       this.race.msg(`${great ? 'GREAT STOP' : slow ? 'SLOW STOP' : 'PIT STOP'}  ${standing.toFixed(1)}s`, great ? '#31d67b' : slow ? '#ffd23f' : '#ffffff', 2.2, 0.85);

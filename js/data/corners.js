@@ -1,10 +1,18 @@
 // The real names of the corners, for the circuit plates (build 44), keyed by
 // the corner markers in js/data/plates.js ("1–2" is the game's first two
 // corners as one marker). Only where the game's corner matches the real one
-// in direction, place on the lap and speed; Monaco is left out until we know
-// which way round it runs. Re-check these if tools/plates.mjs is run after a
-// circuit changes shape (the markers may move).
+// in direction, place on the lap and speed. Re-check these if
+// tools/plates.mjs is run after a circuit changes shape (the markers may move).
 export const CORNER_NAMES = {
+  monaco: {
+    1: 'Sainte Dévote',
+    2: 'Beau Rivage',
+    '3–4': 'Massenet · Casino',
+    '5–7': 'Mirabeau · Hairpin',
+    '8–10': 'Nouvelle Chicane · Tabac',
+    '11–12': 'Piscine',
+    '13–17': 'Rascasse · Noghès',
+  },
   monza: {
     '1–2': 'Variante del Rettifilo',
     3: 'Curva Biassono',

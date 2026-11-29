@@ -78,3 +78,19 @@ export function followRows(count, me, size, extra = []) {
   });
   return out;
 }
+
+// A level's numbers (build 47): `d` 'easy' | 'normal' | 'hard' picks that
+// row of `table`; a number slides between them (0 Easy, 1 Normal, 2 Hard,
+// up to 2.6 a little past Hard, carrying on from Normal to Hard). Numbers
+// and arrays of numbers are blended; anything else comes from the nearest
+// level. (A career's rivals sit on this scale and move with your results.)
+export function levelRow(table, d) {
+  if (typeof d !== 'number') return table[d] || table.normal;
+  const x = Math.max(0, Math.min(2.6, d));
+  const [a, b, u] = x <= 1 ? [table.easy, table.normal, x] : [table.normal, table.hard, x - 1];
+  const mix = (p, q) => (typeof p === 'number' && typeof q === 'number' ? p + (q - p) * u : u < 0.5 ? p : q);
+  if (Array.isArray(a)) return a.map((v, i) => mix(v, b[i]));
+  const out = {};
+  for (const k of Object.keys(a)) out[k] = mix(a[k], b[k]);
+  return out;
+}

@@ -17,6 +17,11 @@ export class AIDriver {
     this.car = car;
     this.track = track;
     this.pace = pace;
+    // A circuit's corner trim (`aiCorner` in js/data/tracks.js, build 47): the
+    // computer cars' edge is fast-corner grip, which a circuit of slow
+    // corners (Monaco) hardly has, so there they take the corners this much
+    // faster.
+    this.trim = (track.def && track.def.aiCorner) || 1;
     this.baseOff = rand(-14, 14);
     this.offset = this.baseOff;
     this.offsetTarget = this.baseOff;
@@ -138,7 +143,7 @@ export class AIDriver {
     let vt = Infinity;
     const win = Math.round((40 + Math.abs(v) * 0.12) / t.ds);
     for (let k = 0; k <= win; k += 2) vt = Math.min(vt, prof[(idx + k) % n]);
-    vt *= rubber > 1 ? Math.min(Math.max(this.pace, AI_PACE_TOP), this.pace * rubber) : this.pace * rubber;
+    vt *= (rubber > 1 ? Math.min(Math.max(this.pace, AI_PACE_TOP), this.pace * rubber) : this.pace * rubber) * this.trim;
     if (c.offTrack) vt = Math.min(vt, 320);
     if (Math.abs(err) > 0.7) vt = Math.min(vt, 240);
     if (ahead && aheadF < (boxedIn || following ? 105 : 70) && ahead.forwardSpeed < v) vt = Math.min(vt, ahead.forwardSpeed * (boxedIn ? 0.94 : 0.985));

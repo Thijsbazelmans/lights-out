@@ -185,10 +185,17 @@ function THEME_DESERT() {
 // side the pit lane goes (1 right, -1 left) and how many px further along
 // the lap. Montréal's is on the left, a little further on: its last chicane
 // ends in a left turn, so you run wide to the right, where an entry on that
-// side pulled you in on more than half your laps.
+// side pulled you in on more than half your laps. `aiCorner` (optional): how
+// much faster than usual the computer cars take this circuit's corners (ai.js),
+// `amplify` and `walls`: see Track.amplifyBends and Track.buildWalls.
 const REAL = [
   ['interlagos', 'Interlagos', 'São Paulo Grand Prix', 'Brazil', 4.31, 'saopaulo', INTERLAGOS],
-  ['monaco', 'Monaco', 'Monaco Grand Prix', 'Monaco', 3.34, 'monaco', MONACO, { runoff: 30, chicanes: [{ at: 0.343, kind: 'slow', rebuild: false }, { at: 0.539, kind: 'medium', rebuild: false }] }],
+  // Monaco (build 47): the lap now starts on the pit straight (it started at
+  // Casino Square); chicane positions moved with it; layout 3 clears records.
+  // `aiCorner`: the computer cars take its corners 6% faster (their edge is
+  // fast-corner grip, which Monaco's slow corners hardly use: the owner won
+  // there by 9.5 s on Normal, everywhere else it's close); pole about 2% quicker.
+  ['monaco', 'Monaco', 'Monaco Grand Prix', 'Monaco', 3.34, 'monaco', MONACO, { runoff: 30, aiCorner: 1.06, chicanes: [{ at: 0.604, kind: 'slow', rebuild: false }, { at: 0.8, kind: 'medium', rebuild: false }], layout: 3 }],
   ['zandvoort', 'Zandvoort', 'Dutch Grand Prix', 'Netherlands', 4.26, 'dunes', ZANDVOORT],
   ['suzuka', 'Suzuka', 'Japanese Grand Prix', 'Japan', 5.81, 'park', SUZUKA, { chicanes: [{ at: 0.887, kind: 'slow' }] }],
   ['lasvegas', 'Las Vegas', 'Las Vegas Grand Prix', 'United States', 6.2, 'vegas', LAS_VEGAS, { runoff: 42, chicanes: [{ at: 0.31, kind: 'medium', rebuild: false }] }],

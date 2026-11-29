@@ -8,7 +8,7 @@ import { Pits, PIT_RULE, PIT_TEAMS } from './pit.js';
 import { GHOST_DT, QUALI, QualiSim, SPLITS, byLapTime } from './quali.js';
 import { Particles, Skids } from './particles.js';
 import { drawTiles } from './tiles.js';
-import { clamp, damp, formatGap, formatTime, rand, wrapAngle } from './util.js';
+import { clamp, damp, formatGap, formatTime, levelRow, rand, wrapAngle } from './util.js';
 import { teamById } from './data/teams.js';
 
 const STEP = 1 / 120; // physics runs at a fixed 120 Hz
@@ -119,6 +119,7 @@ export const DIFFICULTY_OFF = {
 // Arcade off.
 export function levelOf(difficulty, arcade = true) {
   if (difficulty === 'impossible') return { difficulty: 'hard', arcade: false };
+  if (typeof difficulty === 'number') return { difficulty: Math.max(0, Math.min(2.6, difficulty)), arcade: arcade !== false }; // a career's sliding scale
   return { difficulty: DIFFICULTY[difficulty] ? difficulty : 'normal', arcade: arcade !== false };
 }
 
@@ -163,7 +164,7 @@ export class Race {
     const lv = levelOf(difficulty, arcade);
     this.difficulty = lv.difficulty;
     this.arcade = lv.arcade;
-    this.level = (this.arcade ? DIFFICULTY : DIFFICULTY_OFF)[this.difficulty];
+    this.level = levelRow(this.arcade ? DIFFICULTY : DIFFICULTY_OFF, this.difficulty);
     this.record = record;
     this.time = 0; // race clock: starts at lights out
     this.phase = 'intro'; // intro -> lights -> race -> finished
