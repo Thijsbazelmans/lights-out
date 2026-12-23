@@ -20,7 +20,7 @@ import { raceReport, winterReport } from './story.js';
 import { POINTS, ROUNDS, abandonSeason, currentSeason, isComplete, nextTrack, playerStanding, recordRound, seasonCars, standings, startSeason, teamStanding } from './season.js';
 
 // Bump together with --build in css/style.css and CACHE in sw.js.
-const BUILD = '48';
+const BUILD = '50';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -599,6 +599,10 @@ function handleOut(r) {
       case 'boxCall':
         audio.sfxBeep(740, 0.09, 'square', 0.07);
         setTimeout(() => audio.sfxBeep(740, 0.09, 'square', 0.07), 140);
+        break;
+      case 'radio': // your teammate is in the pits (two lower notes than the box call)
+        audio.sfxBeep(560, 0.08, 'square', 0.06);
+        setTimeout(() => audio.sfxBeep(420, 0.1, 'square', 0.06), 120);
         break;
       case 'gun':
         audio.sfxGun(!e.good);

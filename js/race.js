@@ -2,7 +2,7 @@
 // weekend's first session, see quali.js), a solo time trial against your own
 // ghost, or the "attract" race that plays behind the menus.
 
-import { Car, PHYS, TIER_COLORS, WEAR, wearPerLap } from './car.js';
+import { Car, PHYS, PUNCTURE, TIER_COLORS, WEAR, wearPerLap } from './car.js';
 import { AIDriver } from './ai.js';
 import { Pits, PIT_RULE, PIT_TEAMS } from './pit.js';
 import { GHOST_DT, QUALI, QualiSim, SPLITS, byLapTime } from './quali.js';
@@ -119,16 +119,17 @@ export const ARCADE_OFF = { brake: 0.75 };
 // about 37%, 30% about 72%; with nothing left it stops at once. Tyres: a
 // stint taking them from 70% to 60% (the 4th lap of a 5-lap race) punctures
 // about 1 time in 5, and at 60% it's about 1 in 2 a lap. A warning comes
-// when it drops below. A puncture: you limp (PUNCTURE in car.js) until the
-// pits fix it, and the car takes `flat` damage a lap driven on it, so a long
-// way on one can end the race. A breakdown: STOP THE CAR, out of the race
-// (DNF, no points); the car coasts to a stop and the others drive through
-// it. Hits do `hits` × the damage they do with Arcade on, car-to-car knocks
+// when it drops below. A puncture is a slow leak (PUNCTURE in car.js): the
+// tyres drain, the car slows with them and then starts to break up, until
+// the pits fix it. In real races (scratch punct.mjs) 95% of cars with a full
+// lap to drive on one retire, 65% with three quarters, none with half. A
+// breakdown: STOP THE CAR, out of the race (DNF, no points); the car coasts
+// to a stop and the others drive through it. Hits do `hits` × the damage they do with Arcade on, car-to-car knocks
 // `cars` ×. Every car runs the same risks.
 // Build 39: a car's `reliability` (teams.js) adds a chance it lets go any
 // time (an engine failure, out): `mech` × (1 - reliability)² per second,
 // about 8% over 12 laps for the least reliable car, 1% for the most.
-export const FAILURE = { car: { from: 0.8, rate: 5.1 }, tyres: { from: 0.7, rate: 67 }, flat: 0.8, hits: 2, cars: 3, mech: 0.0025 };
+export const FAILURE = { car: { from: 0.8, rate: 5.1 }, tyres: { from: 0.7, rate: 67 }, hits: 2, cars: 3, mech: 0.0025 };
 
 // The levels with Arcade off. Nobody drifts, so the rivals have your engine
 // and their pace is in fast-corner grip. Hard started as build 36's
@@ -700,6 +701,28 @@ export class Race {
       this.entryBeep = true;
       this.out.push({ t: 'boxCall' });
     }
+    // Build 49: your teammate is in the pit lane (coming in or in the box) as
+    // your entry comes up: coming in now means queuing behind them. While
+    // you still owe your stop the entry card says so (hud.js drawPitHint);
+    // after it, a message if you might want another stop (a puncture, worn
+    // tyres, damage). A radio beep with either, once per visit.
+    const mate = p.mate;
+    if (!p.pit && mate && mate.pit && mate.pit.stage !== 'out') {
+      const m = pits.visit(p);
+      if (this.mateCallM !== m) {
+        if (hint && hint.mate) {
+          this.mateCallM = m;
+          this.out.push({ t: 'radio' });
+        } else if (!pits.due(p) && (p.puncture || p.warnedTyres || p.warnedCar)) {
+          const to = m * this.track.length + pits.gate - p.progress;
+          if (pits.allowed(m) && to > 0 && to / Math.max(200, p.forwardSpeed) < 3.6) {
+            this.mateCallM = m;
+            this.msg(`${mate.code} IN THE PITS · ${p.puncture ? "YOU'LL WAIT" : 'STAY OUT'}`, '#ffd23f', 2.8, 0.85);
+            this.out.push({ t: 'radio' });
+          }
+        }
+      }
+    }
   }
 
   // Yellow arrows on the road leading into the pit lane, while you still owe
@@ -1194,8 +1217,14 @@ export class Race {
     const p = this.player;
     const near = !you && p && !p.finished && this.phase === 'race' && Math.abs(car.pos - p.pos) <= 3;
     const laps = (car.speed * h) / this.track.length;
-    if (car.puncture) car.addDamage(F.flat * laps, this.events);
-    else if (car.tyres < F.tyres.from) {
+    if (car.puncture) {
+      car.addDamage(PUNCTURE.hurt * Math.max(0, 1 - car.tyres / PUNCTURE.from) * laps, this.events);
+      // Its own warning: the car may have been damaged (and said so) before.
+      if (!car.warnedLeak && car.tyres < PUNCTURE.from) {
+        car.warnedLeak = car.warnedCar = true;
+        if (you) this.msg('CAR BREAKING UP · BOX NOW', '#ff4f3a', 2.4, 0.85);
+      }
+    } else if (car.tyres < F.tyres.from) {
       if (!car.warnedTyres) {
         car.warnedTyres = true;
         if (you) this.msg('TYRES CRITICAL · BOX', '#ff8a2f', 2.4, 0.85);
@@ -1228,6 +1257,21 @@ export class Race {
     }
     const weak = 1 - (car.reliability ?? 1);
     if (weak > 0 && Math.random() < F.mech * weak * weak * h) this.retire(car, near, 'engine');
+  }
+
+  // The chances (0–1) that another lap goes wrong for this car, as `risk`
+  // plays it with Arcade off: [a puncture as its tyres wear on (`wearLap`),
+  // a breakdown at its damage]. For the pit wall's calls (Pits.mateFirst);
+  // none with Arcade on.
+  lapRisk(car) {
+    if (!this.failures) return [0, 0];
+    const F = FAILURE;
+    const w = Math.max(0.01, car.wearLap || WEAR.lap);
+    const a = Math.max(0, F.tyres.from - car.tyres);
+    const b = Math.max(0, F.tyres.from - (car.tyres - w));
+    const flat = car.puncture ? Infinity : (F.tyres.rate * (b ** 3 - a ** 3)) / (3 * w); // rate × d², d growing by w over the lap
+    const d = Math.max(0, F.car.from - (1 - car.damage));
+    return [1 - Math.exp(-flat), 1 - Math.exp(-F.car.rate * d * d)];
   }
 
   // A car that's given up: out of the race (DNF). why: 'damage' or 'engine'.

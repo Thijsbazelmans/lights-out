@@ -64,6 +64,15 @@ const scenes = [
     run(40, () => ({ gas: 1 }));
     p.hitT = 0.5;
   }],
+  ['austria', 'puncture, half a lap on', (r, t, p, run) => {
+    place(r, t, p, 0.15, 480);
+    p.puncture = true;
+    p.warnedTyres = true;
+    p.tyres = 0.21;
+    p.damage = 0.19;
+    r.failures = true;
+    run(40, () => ({ gas: 1 }));
+  }],
   ['monza', 'pit entry coming up', (r, t, p, run) => { placeK(r, t, p, t.pit.start - 150, 650, 20); run(10, () => ({ gas: 1 })); }],
   ['monza', 'turning into the pit lane', (r, t, p, run) => { placeK(r, t, p, t.pit.start - 30, 650, t.half - 8); run(40, () => ({ gas: 1, steer: 0 })); }],
   ['monza', 'pit stop: wheel guns', (r, t, p, run) => {
@@ -123,6 +132,9 @@ const scenes = [
   ['bahrain', 'timing list: P8, teammate right behind', (r, t, p, run) => timing(r, t, p, run, 7, 8)],
   ['bahrain', 'timing list: P2, teammate P3', (r, t, p, run) => timing(r, t, p, run, 1, 2)],
   ['bahrain', 'timing list: P15, teammate P4', (r, t, p, run) => timing(r, t, p, run, 14, 3)],
+  ['monza', 'pit entry, teammate in the pits', (r, t, p, run) => mateIn(r, t, p, run, 0)],
+  ['monza', 'last chance, teammate in the pits', (r, t, p, run) => mateIn(r, t, p, run, 1)],
+  ['monza', 'stopped already, worn tyres, teammate in the pits', (r, t, p, run) => mateIn(r, t, p, run, 1, true)],
   ['monza', 'last chance to stop', (r, t, p, run) => { p.lap = 1; placeK(r, t, p, t.pit.start - 150, 650, 20); run(10, () => ({ gas: 1 })); }],
   ['monaco', 'pit lane, outside of the lap', (r, t, p, run) => { placeK(r, t, p, t.pit.start - 2, 620, t.half - 6); run(150, () => ({ gas: 1, steer: 0 })); }],
   // Qualifying: the whole session driven by the bot (`auto`).
@@ -152,6 +164,24 @@ function timing(r, t, p, run, me, mate) {
   r.msg('CAR DAMAGED · BOX TO REPAIR', '#ff8a2f', 2.4, 0.85);
   r.msg('TYRES CRITICAL · BOX', '#ff8a2f', 2.4, 0.85);
   run(20, () => ({ gas: 1 }));
+}
+
+// The entry coming up (on lap `lap`) with your teammate already in the pit
+// lane, on its way to the box: the radio line.
+function mateIn(r, t, p, run, lap, stopped = false) {
+  p.lap = lap;
+  if (stopped) {
+    // You've made your stop and your tyres are wearing out: a message instead of the entry card.
+    p.stops = 1;
+    p.stopTimes = [3.1];
+    p.tyres = 0.62;
+    p.warnedTyres = true;
+  }
+  placeK(r, t, p, t.pit.start - Math.round(700 / t.ds), 650, 20);
+  const tm = r.cars.find((c) => c !== p && c.teamId === p.teamId);
+  const kk = t.pit.boxes[tm.box] - 260 / t.ds;
+  tm.pit = { stage: 'in', k: kk, lat: t.pitLane(kk), err: 0, v: 230, t: 0, swung: 0, braking: false, at: r.time };
+  run(30, () => ({ gas: 1 }));
 }
 
 // Like placeCar, at signed sample k (negative before the line), `lat` px

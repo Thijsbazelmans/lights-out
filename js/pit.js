@@ -82,7 +82,8 @@ export const PIT_GAME = {
 export const AI_STOP = { easy: [3.9, 4.9], normal: [3.0, 4.0], hard: [2.7, 3.5], slowChance: 0.06, slow: [1.5, 3.5], slowOver: 0.3 };
 
 // Computer strategies (build 38). In a race of `twoStopFrom` laps or more, a
-// share `twoStop` of the cars plan two stops (about a third and two thirds of
+// share `twoStop` of the cars (and `twoStopLap` more per lap beyond that: 82%
+// over 12 laps) plan two stops (about a third and two thirds of
 // the way), the rest one, around halfway give or take `spread` of the race
 // (at least about a lap), so in a long race some run a long stint on old
 // tyres. A share `careful` of them come in at the next chance once their
@@ -91,8 +92,18 @@ export const AI_STOP = { easy: [3.9, 4.9], normal: [3.0, 4.0], hard: [2.7, 3.5],
 // Teammates plan their first stops apart. A damaged car comes in to be
 // repaired once its damage is over `repair` (with Arcade off: where it can
 // break down; with Arcade on, where it's slow enough to be worth a stop) for
-// the required stop, `again` for another one.
-export const AI_STRATEGY = { twoStopFrom: 8, twoStop: 0.4, spread: 0.15, careful: 0.5, tyres: { on: 0.42, off: 0.72 }, repair: { on: 0.35, off: 0.2 }, again: { on: 0.5, off: 0.3 } };
+// the required stop, `again` for another one. With its teammate in the pit
+// lane ahead (you included), a car stays out a lap rather than queue behind
+// them, unless it has a puncture, it's its last chance, or (Arcade off)
+// another lap would risk more than `wait` (chance of a puncture `flat`, of
+// breaking down `broke`: Race.lapRisk; a puncture costs ~20 s, a breakdown
+// the race). Build 49: before that only a planned stop waited, so worn tyres
+// or a little damage still sent it in behind you.
+// With fewer than `late.laps` to go another stop can't win back its time, so
+// they only make one (a puncture aside) when they likely won't make it home:
+// a chance of a puncture over `late.flat` (the careful ones) or of breaking
+// down over `late.broke`.
+export const AI_STRATEGY = { twoStopFrom: 8, twoStop: 0.5, twoStopLap: 0.08, spread: 0.1, careful: 0.5, tyres: { on: 0.42, off: 0.72 }, repair: { on: 0.35, off: 0.2 }, again: { on: 0.5, off: 0.3 }, wait: { flat: 0.3, broke: 0.05 }, late: { laps: 1.6, flat: 0.5, broke: 0.15 } };
 
 // Garage colours and names, in box order: the team list (a career's later
 // years: last year's Constructors' order, Race `pitOrder`).
@@ -137,14 +148,14 @@ export class Pits {
     for (const car of race.cars) {
       car.mate = race.cars.find((o) => o !== car && o.box === car.box) || null;
       car.careful = Math.random() < S.careful;
-      const two = laps >= S.twoStopFrom && c >= 4 && Math.random() < S.twoStop;
+      const two = laps >= S.twoStopFrom && c >= 4 && Math.random() < Math.min(0.85, S.twoStop + S.twoStopLap * (laps - S.twoStopFrom));
       let ks;
       if (c <= 1) ks = [0];
       else if (two) {
-        const a = clamp(Math.round((c - 1) / 3 + rand(-1, 1)), 0, c - 2);
-        ks = [a, clamp(Math.round((2 * (c - 1)) / 3 + rand(-1, 1)), a + 1, c - 1)];
+        const a = clamp(Math.round((c - 1) / 3 + rand(-0.8, 0.8)), 0, c - 2);
+        ks = [a, clamp(Math.round((2 * (c - 1)) / 3 + rand(-0.8, 0.8)), a + 1, c - 1)];
       } else {
-        const w = Math.max(1.2, c * S.spread);
+        const w = Math.max(0.9, c * S.spread);
         ks = [clamp(Math.round((c - 1) / 2 + rand(-w, w)), 0, c - 1)];
       }
       let k = ks[0];
@@ -190,13 +201,6 @@ export class Pits {
       const m = this.visit(car);
       const to = m * L + this.gate - car.progress;
       if (to < -10 || to > 900) continue;
-      // Teammate in the pits: stay out a lap rather than queue behind them.
-      const mate = car.mate;
-      const plans = car.pitPlans || [];
-      if (m === plans[car.stops] && mate && mate.pit && mate.pit.stage !== 'out' && car.damage <= this.repairAt() && !car.puncture && to > 0) {
-        const next = this.chances.find((x) => x > m);
-        if (next != null) plans[car.stops] = next;
-      }
       if (this.wants(car, m)) {
         ai.toPit = t.pit.side;
         ai.pitNear = to < PIT_DRIVE.lineUp; // the last stretch: straight for the entry
@@ -208,11 +212,44 @@ export class Pits {
   wants(car, m) {
     if (!this.allowed(m)) return false;
     if (car.puncture) return true;
+    // Teammate in the pits: stay out (a planned stop then comes a lap later).
+    if (this.mateFirst(car, m)) return false;
     if (car.stops === 0 && (car.damage > this.repairAt() || (this.lastChance != null && m >= this.lastChance))) return true;
+    // Both teammates still owe their stop and only the last chance is left
+    // after this one: if the teammate may leave theirs to that last lap too
+    // (you might; a computer teammate if that's its plan), come in now, so
+    // they don't both have to stop then, one queuing behind the other (if
+    // the teammate comes in now as well, mateFirst above keeps this one out
+    // for the last chance).
+    const mate = car.mate;
+    if (car.stops === 0 && mate && mate.stops === 0 && !mate.pit && !mate.dnf && !mate.finished && this.chances.find((x) => x > m) === this.lastChance) {
+      const unknown = mate === this.race.player && !this.auto;
+      if (unknown || (mate.pitPlans?.[0] ?? Infinity) >= this.lastChance) return true;
+    }
     const next = car.pitPlans ? car.pitPlans[car.stops] : null;
     if (next != null && m >= next) return true;
+    // Another stop this late can't win back its time: only for a car that
+    // likely won't make it home.
+    const late = AI_STRATEGY.late;
+    if (car.stops > 0 && this.race.totalLaps - m < late.laps) {
+      const [flat, broke] = this.race.lapRisk(car);
+      return broke > late.broke || (car.careful && flat > late.flat);
+    }
     if (car.careful && car.tyres < AI_STRATEGY.tyres[this.race.failures ? 'off' : 'on']) return true;
     return car.damage > AI_STRATEGY.again[this.race.failures ? 'off' : 'on'];
+  }
+
+  // Let the teammate stop first: they're in the pit lane ahead (coming in or
+  // in their box; pulling out doesn't count), so coming in now means
+  // queuing behind them for their whole stop. Not with a puncture, not on
+  // the last chance for a car that still owes its stop, and with Arcade off
+  // only while another lap is safe enough (AI_STRATEGY.wait).
+  mateFirst(car, m) {
+    const mate = car.mate;
+    if (!mate || !mate.pit || mate.pit.stage === 'out' || car.puncture) return false;
+    if (car.stops === 0 && !this.chances.some((x) => x > m)) return false;
+    const [flat, broke] = this.race.lapRisk(car);
+    return flat <= AI_STRATEGY.wait.flat && broke <= AI_STRATEGY.wait.broke;
   }
 
   // Damage at which a computer car comes in for repairs (AI_STRATEGY.repair).
@@ -488,6 +525,7 @@ export class Pits {
     car.puncture = false; // (see FAILURE in race.js)
     car.warnedTyres = false;
     car.warnedCar = false;
+    car.warnedLeak = false;
     if (car === this.race.player) {
       this.game = null;
       // Judged on your part of it: not the time held for traffic or spent
@@ -542,7 +580,9 @@ export class Pits {
     const to = m * this.track.length + this.gate - p.progress;
     const v = Math.max(200, p.forwardSpeed);
     if (to < -40 || to / v > 3.6) return null;
-    return { side: this.track.pit.side, last: m === this.lastChance, to };
+    // Your teammate in the pit lane (coming in or in the box): you'd queue.
+    const mate = p.mate && p.mate.pit && p.mate.pit.stage !== 'out' ? p.mate.code : null;
+    return { side: this.track.pit.side, last: m === this.lastChance, to, mate, puncture: !!p.puncture };
   }
 
   // For the HUD: this lap is your last chance to stop.

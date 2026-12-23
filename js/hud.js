@@ -412,15 +412,15 @@ function drawCondition(ctx, p, x, y, w, h, time, compact = false, risk = false) 
   const rh = h / 2;
   rows.forEach(([label, v, flash], k) => {
     const ry = y + k * rh;
-    if (flash > 0 && Math.floor(time * 12) % 2 === 0) {
+    const leak = k === 0 && p.puncture; // a puncture: the tyres drain (build 50)
+    if (leak ? Math.floor(time * 4) % 2 === 0 : flash > 0 && Math.floor(time * 12) % 2 === 0) {
       ctx.fillStyle = 'rgba(255,79,58,0.32)';
       roundRect(ctx, x + 3, ry + 3, w - 6, rh - 6, 6);
       ctx.fill();
     }
-    const flat = k === 0 && p.puncture;
-    const col = flat ? C.red : conditionColor(v, k === 0, risk);
-    const pct = flat ? 'FLAT' : `${Math.round(v * 100)}%`;
-    text(ctx, label, x + 8, ry + rh * 0.48, `700 ${compact ? 9 : 10}px ${F_UI}`, C.muted);
+    const col = leak ? C.red : conditionColor(v, k === 0, risk);
+    const pct = leak && v < 0.01 ? 'FLAT' : `${Math.round(v * 100)}%`;
+    text(ctx, leak ? 'LEAK' : label, x + 8, ry + rh * 0.48, `700 ${compact ? 9 : 10}px ${F_UI}`, leak ? C.red : C.muted);
     text(ctx, pct, x + w - 8, ry + rh * 0.52, `800 ${compact ? 13 : 16}px ${F_DISPLAY}`, col, 'right');
     const bx = x + 8;
     const bw = w - 16;
@@ -556,7 +556,18 @@ function drawPitHint(ctx, hint, cx, y, pw, time) {
     ctx.restore();
   }
   const tx = right ? x + 14 : x + 66;
-  text(ctx, hint.last ? 'BOX NOW · LAST CHANCE' : 'PIT ENTRY', tx, y + 20, `800 11px ${F_UI}`, col);
+  let label = hint.last ? 'BOX NOW · LAST CHANCE' : 'PIT ENTRY';
+  let lcol = col;
+  if (hint.mate) {
+    // Your teammate is in the pits (build 49): you'd queue behind them.
+    // The longest line that fits beside the arrows.
+    const who = `${hint.mate} IN THE PITS`;
+    const lines = hint.last ? [`LAST CHANCE · ${who}`, who] : [`${who} · ${hint.puncture ? "YOU'LL WAIT" : 'STAY OUT'}`, who];
+    ctx.font = `800 11px ${F_UI}`;
+    label = lines.find((s) => ctx.measureText(s).width <= pw - (right ? 70 : 80)) || who;
+    lcol = C.yellow;
+  }
+  text(ctx, label, tx, y + 20, `800 11px ${F_UI}`, lcol);
   text(ctx, `KEEP ${right ? 'RIGHT' : 'LEFT'}`, tx, y + 47, `900 italic 27px ${F_DISPLAY}`, C.text);
   return ph;
 }
@@ -1330,7 +1341,9 @@ function drawFinish(ctx, race, w, h, ins, opts) {
   const head = out
     ? p.dnfWhy === 'engine'
       ? 'ENGINE FAILURE'
-      : 'THE CAR GAVE UP'
+      : p.puncture
+        ? 'A PUNCTURE ENDED IT'
+        : 'THE CAR GAVE UP'
     : qs
     ? pos === 1
       ? 'POLE POSITION!'

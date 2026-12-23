@@ -3,6 +3,7 @@
 // and moves over to pass a slower car. They use exactly the same car physics
 // as the player.
 
+import { conditionOf } from './car.js';
 import { clamp, damp, rand, wrapAngle } from './util.js';
 
 // How close (px) an AI car aims to pass a chicane's sausage kerb.
@@ -22,6 +23,12 @@ export const AI_PACE_TOP = 0.97;
 // corners were already near the car's limit (about 95% at the slowest
 // point), so the time was in the braking zones.
 export const AI_DRIVE = { look: 20, lookV: 0.04, dead: 8, gain: 40, min: 0.35, under: 12, part: 0.45 };
+
+// A car ahead with less than this share of our own speed left (worn out,
+// damaged, a puncture) is one to get past, not to follow (build 50: they
+// only passed when closing in, so once they'd slowed down behind a limping
+// car they stayed there, up to 19 in a row).
+export const AI_LAME = 0.92;
 
 export class AIDriver {
   constructor(car, track, { pace = 0.93 } = {}) {
@@ -102,7 +109,8 @@ export class AIDriver {
     for (let k = 0; k <= 32; k += 4) bend = Math.max(bend, Math.abs(t.rcurv[(idx + k) % n]));
     const straight = bend < 1 / 650;
     const closing = ahead ? v - ahead.forwardSpeed : 0;
-    const wantPass = ahead && (straight ? closing > 12 : closing > 70);
+    const lame = ahead && bend < 1 / 300 && ahead.wears && conditionOf(ahead) * ahead.power < AI_LAME * conditionOf(c) * c.power;
+    const wantPass = ahead && (lame || (straight ? closing > 12 : closing > 70));
     let boxedIn = false;
     let following = false;
     if (ahead && !wantPass) {
