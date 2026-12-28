@@ -62,16 +62,15 @@ export const DRIFT = { minSpeed: 230, endSpeed: 130, turn: 1.3, turnIn: 0.4, dra
 // faster than `hitMin` px/s costs `hit` damage per px/s above that
 // (car-to-car knocks count `car` as much; with Arcade off both count more,
 // FAILURE.hits and .cars). Worn tyres take away `tyreTop` × wear to the
-// power `tyreCurve` of top speed and pull, at most `tyreMax`: 90% costs 3%,
-// 80% 8%, 70% 14%, 60% 21%. Damage takes up to `damageTop` (`damageCurve`):
+// power `tyreCurve` of top speed and pull, at most `tyreMax`: 90% costs 2%,
+// 80% 4%, 70% 8%, 60% 13%. Damage takes up to `damageTop` (`damageCurve`):
 // 10% costs 3%, 20% 7%, 30% 11%. See conditionOf.
-// Build 50 (was 0.22, 1.7: 3% at 70%): fresh tyres won back 1.5 s of the 8 a
-// second stop costs, so two stops never paid. A car alone (scratch
-// strat.mjs): over 5 laps one stop is 4.6 s ahead; over 8 a clean one is
-// 1.5 s ahead, level with 15% damage early on and 4 s behind with 30%; over
-// 12 two stops are 6 s ahead of one and 3 s of three. `drift` was 0.08: worn
-// tyres cost more now, so drifting costs about what it did.
-export const WEAR = { lap: 0.1, drift: 0.05, slide: 0.05, off: 0.15, hitMin: 110, hit: 0.0003, car: 0.6, tyreTop: 0.85, tyreCurve: 1.5, tyreMax: 0.3, damageTop: 0.45, damageCurve: 1.15 };
+// History: up to build 49 worn tyres hardly cost anything (3% at 70%), so a
+// second stop never paid. Build 50 made it 14% at 70%, which did pay, but a
+// worn car with a weak engine felt "like an F2 car in an F1 race" (owner),
+// and small differences in wear counted four times as much. Build 51: about
+// 60% of that, with stops made cheaper instead (PIT_DRIVE in pit.js).
+export const WEAR = { lap: 0.1, drift: 0.05, slide: 0.05, off: 0.15, hitMin: 110, hit: 0.0003, car: 0.6, tyreTop: 0.5, tyreCurve: 1.5, tyreMax: 0.3, damageTop: 0.45, damageCurve: 1.15 };
 
 // Tyre wear per lap of normal driving in a race of `laps` laps.
 export function wearPerLap(laps) {

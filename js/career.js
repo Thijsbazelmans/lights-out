@@ -34,13 +34,24 @@ export const CAREER = { start: 20, pos: 1, mate: 1, miss: 1, podium: 1, win: 2, 
 // The rivals' level in a career (build 47, the owner's idea): no Easy /
 // Normal / Hard to pick; the field sits on the sliding scale (util.js
 // levelRow: 0 Easy, 1 Normal, 2 Hard, up to `max`) and moves after every
-// race by how you did against what your car should manage: `step` × your
-// result against the team's target (`places` places better = +1), plus,
-// for a win, the margin to second per lap over `winGap` seconds; capped at
-// ±1, nothing for a retirement. Starts at `start`. Never shown: you can't go
-// from a back-row car to winning everything in one year, you have to get
-// better. (Normal to Hard is about 3% of lap time.)
-export const PACE = { start: 1, step: 0.07, places: 8, winGap: 1.2, min: 0.2, max: 2.6 };
+// race by how you did against what your car should manage (`score`, -1 to 1:
+// `places` places better than the team's target = +1, plus for a win the
+// margin to second per lap over `winGap` seconds; `places` worse, or last =
+// -1; a retirement `dnf`, but an engine failure nothing: that's luck).
+// Never shown. (Normal to Hard is about 3% of lap time.)
+//
+// On a curve since build 51 (before that 0.07 a race both ways: one strong
+// year in a slow car ended far past Hard, and it took 16 bad races to come
+// halfway back). Going up, `up` a race around Normal, less and less towards
+// the ceiling: Hard, plus `title` for every championship you've won, so only
+// a champion meets rivals past Hard. Going down is quicker, and quicker the
+// higher you are: `down` + `downHigh` × the level, by the score to the power
+// `soft` (a place or two short hardly counts), times `slump` for the first,
+// second, third... bad race in a row (score `bad` or worse), one step
+// further along in the first `early` races of a year. A winter keeps
+// `winter` of what's above Normal: a new car is hard enough.
+export const PACE = { start: 1, up: 0.07, down: 0.05, downHigh: 0.05, slump: [1, 1.5, 2], bad: -0.4, soft: 1.5, early: 4, dnf: -0.6, winter: 0.8, places: 8, winGap: 1.2, hard: 2, title: 0.3, min: 0.2, max: 2.6 };
+const PACE_RULES = 2; // c.paceRules: which rules the level was built up with
 
 // The drivers' winters. `grow`: rating change a year by age (up to that age),
 // ±`noise`; `h2h`: × (share of races ahead of the teammate − 0.5); ratings
@@ -88,6 +99,7 @@ export function currentCareer() {
   if (c && c.version === 1) upgrade(c);
   // (Careers from before the sliding scale start where their level was.)
   if (c && c.version === VERSION && typeof c.pace !== 'number') c.pace = { easy: 0, normal: 1, hard: 2 }[c.difficulty] ?? PACE.start;
+  if (c && c.version === VERSION && c.paceRules !== PACE_RULES) repace(c);
   return c && c.version === VERSION ? c : null;
 }
 
@@ -102,6 +114,55 @@ const carsOf = (s) => (s && s.dev ? Object.fromEntries(Object.entries(s.dev.team
 function carRanks(cars) {
   const rows = TEAMS.map((t) => ({ id: t.id, v: carScore({ car: (cars && cars[t.id]) || t.car }) })).sort((a, b) => b.v - a.v);
   return Object.fromEntries(rows.map((r, i) => [r.id, i + 1]));
+}
+
+// ---------- the rivals' level (PACE) ----------
+
+// How a race went against the target, -1 to 1. margin: seconds a lap to
+// second, for a win.
+function raceScore({ pos, target, dnf = false, why = null, margin = 0 }) {
+  if (dnf) return why === 'engine' ? 0 : PACE.dnf;
+  if (pos > target) return Math.max(-1, (target - pos) / Math.min(PACE.places, Math.max(1, TEAMS.length * 2 - target)));
+  return Math.min(1, (target - pos) / PACE.places + (pos === 1 ? margin / PACE.winGap : 0));
+}
+
+// Move the level after a race. done: races already done this year.
+function movePace(c, race, done) {
+  const P = PACE;
+  const x = c.pace;
+  const p = raceScore(race);
+  const titles = c.history.filter((y) => y.pos === 1).length;
+  const ceil = Math.min(P.max, P.hard + P.title * titles);
+  let d = 0;
+  if (p > 0) d = P.up * p * Math.max(0, Math.min(1, (ceil - x) / (ceil - P.start)));
+  else if (p < 0) {
+    const n = p <= P.bad ? (c.slump || 0) + (done < P.early ? 1 : 0) : 0;
+    d = -(P.down + P.downHigh * x) * Math.pow(-p, P.soft) * P.slump[Math.min(n, P.slump.length - 1)];
+  }
+  if (p <= P.bad) c.slump = (c.slump || 0) + 1;
+  else if (!race.dnf) c.slump = 0;
+  c.pace = Math.round(Math.max(P.min, Math.min(P.max, x + d)) * 1000) / 1000;
+}
+
+function winterPace(c) {
+  if (c.pace > PACE.start) c.pace = PACE.start + (c.pace - PACE.start) * PACE.winter;
+  c.slump = 0;
+}
+
+// A career under way with the level from the old rules: where it would be
+// with these. This year's races are taken back out (0.07 × the score, none
+// for a retirement), what was climbed before goes onto the curve, and this
+// year is run again from there.
+function repace(c) {
+  const year = c.targets.map((t, i) => ({ pos: t.pos, target: t.target, dnf: !!c.season?.results?.[i]?.dnf?.includes('you') }));
+  let x = c.pace;
+  for (const t of [...year].reverse()) if (!t.dnf) x -= 0.07 * Math.max(-1, Math.min(1, (t.target - t.pos) / 8));
+  x = Math.max(PACE.min, Math.min(PACE.max, x));
+  c.pace = x > PACE.start ? PACE.hard - (PACE.hard - PACE.start) * Math.exp(-(x - PACE.start)) : x;
+  if (c.history.length) winterPace(c);
+  c.slump = 0;
+  year.forEach((t, i) => movePace(c, t, i));
+  c.paceRules = PACE_RULES;
 }
 
 // ---------- the drivers ----------
@@ -214,6 +275,8 @@ export function startCareer({ laps, arcade = true }) {
     laps,
     difficulty: 'normal', // (the season's label; the rivals follow `pace`)
     pace: PACE.start, // where the rivals are on the sliding scale (PACE)
+    paceRules: PACE_RULES,
+    slump: 0, // bad races in a row (PACE)
     arcade: arcade !== false,
     year: 1,
     rep: CAREER.start,
@@ -416,7 +479,10 @@ export function signFor(c, teamId) {
   const boxOrder = c.season && isComplete(c.season) ? constructorStandings(c.season).map((r) => r.team.id) : null;
   const firstYear = !c.season;
   const winter = c.winter && c.winter.pending ? c.winter : { ratings: [], retiring: [] };
-  if (!firstYear) c.year += 1;
+  if (!firstYear) {
+    c.year += 1;
+    winterPace(c);
+  }
   const moves = market(c, teamId, o.seat, winter.retiring || []);
   c.team = teamId;
   c.seat = o.seat;
@@ -459,12 +525,8 @@ export function afterRace(c, rows, target, laps = 0) {
   else if (!dnf && pos <= 3) d += C.podium;
   const before = c.rep;
   c.rep = Math.max(0, Math.min(100, c.rep + d));
-  if (!dnf) {
-    let p = (target.pos - pos) / PACE.places;
-    if (pos === 1 && rows[1] && !rows[1].dnf && laps > 0 && Number.isFinite(rows[1].time - rows[0].time)) p += (rows[1].time - rows[0].time) / laps / PACE.winGap;
-    p = Math.max(-1, Math.min(1, p));
-    c.pace = Math.round(Math.max(PACE.min, Math.min(PACE.max, (c.pace ?? PACE.start) + PACE.step * p)) * 1000) / 1000;
-  }
+  const won = pos === 1 && !dnf && rows[1] && !rows[1].dnf && laps > 0 && Number.isFinite(rows[1].time - rows[0].time);
+  movePace(c, { pos, target: target.pos, dnf, why: rows[me].why, margin: won ? (rows[1].time - rows[0].time) / laps : 0 }, c.targets.length);
   c.targets.push({ pos, target: target.pos, metPos, beatMate });
   save.write();
   return { pos, dnf, target: target.pos, metPos, beatMate, mate: target.mate, rep: c.rep, change: c.rep - before };

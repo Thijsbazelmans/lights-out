@@ -18,8 +18,13 @@ import { clamp, levelRow, rand, wrapAngle } from './util.js';
 // after the limit line), the closest two cars follow each other, how long
 // (px) the swing into and out of a box is, how quickly (1/s) a car that is
 // closer than `gap` drops back, and how far (px) before the entry a computer
-// car heads straight for the pit side of the road.
-export const PIT_DRIVE = { limit: 230, brake: 950, stop: 520, pull: 420, out: 560, gap: 62, swing: 60, fallBack: 4, lineUp: 340 };
+// car heads straight for the pit side of the road. Build 51: `limit` was 230,
+// `stop` 520, `pull` 420; a stop takes about 1.6 s less, so that over 8 laps
+// two can compete with one without worn tyres costing too much (WEAR in
+// car.js). One car alone, two stops against one: about 3 s behind clean,
+// 1.4 s with 20% damage early on. In full races two-stoppers finish about 1 s
+// further back on average and take a third of the podiums.
+export const PIT_DRIVE = { limit: 350, brake: 950, stop: 750, pull: 650, out: 560, gap: 62, swing: 60, fallBack: 4, lineUp: 340 };
 
 // The rule. A stop counts once `after` of a lap is done and with more than
 // `before` of a lap still to go; finishing without one adds `penalty` s.

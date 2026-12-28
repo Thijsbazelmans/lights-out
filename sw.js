@@ -9,7 +9,7 @@
 // Release checklist: bump CACHE here, BUILD in js/main.js and --build in
 // css/style.css together.
 
-const CACHE = 'lights-out-v50';
+const CACHE = 'lights-out-v51';
 const CORE = [
   './',
   'index.html',
